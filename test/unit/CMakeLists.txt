@@ -20,6 +20,13 @@ target_link_libraries(circular_buffer_test
     libs4test
     )
 
+addtest(clock_test
+    clock_test.cpp
+    )
+target_link_libraries(clock_test
+    sink
+    )
+
 addtest(file_writer_test
     file_writer_test.cpp
     )

@@ -18,9 +18,10 @@ function (add_for_install target)
     set(INSTALL_TARGETS ${INSTALL_TARGETS} PARENT_SCOPE)
 endfunction()
 
-# Not header-only: thread utilities keep per-process state, which must be in
-# one place, also when the libraries are DLLs
+# Not header-only: thread utilities and the clock keep per-process state,
+# which must be in one place, also when the libraries are DLLs
 add_library(sink
+    tick_clock.cpp
     util.cpp
     )
 target_link_libraries(sink

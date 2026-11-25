@@ -18,6 +18,7 @@
 #include <soralog/internals.hpp>
 #include <soralog/level.hpp>
 #include <soralog/sink.hpp>
+#include <soralog/tick_clock.hpp>
 #include <soralog/util.hpp>
 
 // <windows.h> defines macros ERROR and IGNORE, named like values used here:
@@ -80,7 +81,7 @@ namespace soralog {
           const Format &format,
           size_t max_message_length,
           const Args &...args)
-        : timestamp_(std::chrono::system_clock::now()), level_(level) {
+        : ticks_(TickClock::ticks()), level_(level) {
       // Capture thread information based on the logging configuration
       switch (thread_info_type) {
         case ThreadInfoType::NAME:
@@ -146,10 +147,14 @@ namespace soralog {
 
     /**
      * @brief Gets the timestamp when the event occurred.
+     *
+     * The event keeps the ticks of TickClock, which are cheap to take; they are
+     * translated into system_clock time here, see TickClock::toTimePoint().
+     *
      * @return Timestamp of the event.
      */
     std::chrono::system_clock::time_point timestamp() const noexcept {
-      return timestamp_;
+      return TickClock::toTimePoint(ticks_);
     };
 
     /**
@@ -193,7 +198,7 @@ namespace soralog {
     }
 
    private:
-    std::chrono::system_clock::time_point timestamp_;  ///< Event timestamp.
+    TickClock::Ticks ticks_;            ///< Event timestamp, TickClock ticks.
     size_t thread_number_ = 0;          ///< Thread number of event origin.
     std::array<char, 16> thread_name_;  ///< Thread name.
     size_t thread_name_size_ = 0;       ///< Thread name size.
