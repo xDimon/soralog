@@ -95,41 +95,15 @@ namespace soralog {
           break;
       }
 
-      // Named: MSVC rejects an alias of an unnamed class with member functions
-      struct OutputIt {
-        using iterator_category = std::random_access_iterator_tag;
-        using value_type = char;
-        using reference = value_type &;
-        using pointer = value_type *;
-        using difference_type = ptrdiff_t;
-
-        value_type *pos;
-
-        value_type &operator*() const {
-          return *pos;
-        }
-        constexpr auto &operator++() {
-          // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-          ++pos;
-          return *this;
-        }
-        constexpr auto operator++(int) {
-          auto origin = *this;
-          // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-          ++pos;
-          return origin;
-        }
-      } it{message_data_};
-
       try {
-        message_size_ = ::fmt::vformat_to_n<OutputIt>(
-                            it,
+        message_size_ = ::fmt::vformat_to_n(
+                            message_data_,
                             max_message_length,
                             detail::compile_string_to_view(format),
                             ::fmt::make_format_args(args...))
                             .size;
       } catch (const std::exception &exception) {
-        message_size_ = fmt::format_to_n(it,
+        message_size_ = fmt::format_to_n(message_data_,
                                          max_message_length,
                                          "Format error: {}; Format: {}",
                                          exception.what(),
