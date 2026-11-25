@@ -7,6 +7,7 @@
 
 #include <soralog/impl/sink_to_file.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <iostream>
@@ -162,7 +163,9 @@ namespace soralog {
              latency.value_or(1000),                 // Default: 1 sec
              at_fault.value_or(AtFaultReactionType::WAIT)),
         path_(std::move(path)),
-        buff_(max_buffer_size_) {
+        // At least one line: the next one is formatted only while this much
+        // room is left (sizeof(Event) covers the line prefix)
+        buff_(std::max(max_buffer_size_, sizeof(Event) + max_message_length_)) {
     // Open the log file in append mode
     if (auto error = out_.open(path_)) {
       // If the file cannot be opened, print an error message to stderr

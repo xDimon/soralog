@@ -259,3 +259,43 @@ TEST_F(SinkToFileTest, IdleWorkerDoesNotSpin) {
 
   EXPECT_LT(spent, wall / 5);
 }
+
+/**
+ * @test BufferSmallerThanLine
+ * @brief Tests a buffer size set below the length of one line.
+ *
+ * @given A file sink at zero latency with the buffer size set below the
+ *       length of one line.
+ * @when Events with messages longer than allowed are logged.
+ * @then Every event is written as a whole line, its message cut to the
+ *       maximum length.
+ */
+TEST_F(SinkToFileTest, BufferSmallerThanLine) {
+  constexpr size_t kEvents = 20;
+  constexpr size_t kMessageLength = 8;
+  sink_ = std::make_shared<SinkToFile>(
+      "file",
+      Level::TRACE,
+      path_,
+      Sink::ThreadInfoType::ID,  // The longest line prefix
+      4,                         // Capacity, events
+      kMessageLength,            // Max message length
+      1,                         // Buffer size: less than a line
+      0);                        // Zero latency: written at each push
+  for (size_t seq = 0; seq < kEvents; ++seq) {
+    sink_->push("logger", Level::DEBUG, "t0 n{} and more", seq);
+  }
+  sink_->flush();
+
+  std::ifstream in(path_);
+  std::string line;
+  size_t seq = 0;
+  while (std::getline(in, line)) {
+    const auto message = "t0 n" + std::to_string(seq) + " and more";
+    EXPECT_EQ(line.substr(line.rfind("  ") + 2),
+              message.substr(0, kMessageLength))
+        << "line " << seq;
+    ++seq;
+  }
+  EXPECT_EQ(seq, kEvents);
+}
