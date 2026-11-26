@@ -27,6 +27,13 @@ target_link_libraries(clock_test
     sink
     )
 
+addtest(event_queue_test
+    event_queue_test.cpp
+    )
+target_link_libraries(event_queue_test
+    sink
+    )
+
 addtest(file_writer_test
     file_writer_test.cpp
     )

@@ -33,6 +33,29 @@
 
 namespace soralog {
 
+  namespace detail {
+
+    /// Data written by different threads is kept apart by this distance to
+    /// avoid false sharing. GCC warns that the value depends on -mtune (and
+    /// so does the layout of the classes using it); the warning is silenced
+    /// deliberately.
+#ifdef __cpp_lib_hardware_interference_size
+#if defined(__GNUC__) and not defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Winterference-size"
+#endif
+    inline constexpr size_t kCacheLine =
+        std::hardware_destructive_interference_size;
+#if defined(__GNUC__) and not defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#else
+    // Covers adjacent-line prefetch on x86 and the line of Apple silicon
+    inline constexpr size_t kCacheLine = 128;
+#endif
+
+  }  // namespace detail
+
   /**
    * @class CircularBuffer
    * @brief A bounded multi-producer queue with fixed capacity and in-place
@@ -368,23 +391,7 @@ namespace soralog {
     }
 
    private:
-    /// Slots and counters are kept apart by this distance to avoid false
-    /// sharing. GCC warns that the value depends on -mtune (and so does the
-    /// layout of this class); the warning is silenced deliberately.
-#ifdef __cpp_lib_hardware_interference_size
-#if defined(__GNUC__) and not defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Winterference-size"
-#endif
-    static constexpr size_t kCacheLine =
-        std::hardware_destructive_interference_size;
-#if defined(__GNUC__) and not defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
-#else
-    // Covers adjacent-line prefetch on x86 and the line of Apple silicon
-    static constexpr size_t kCacheLine = 128;
-#endif
+    static constexpr size_t kCacheLine = detail::kCacheLine;
     static constexpr size_t kSlotAlignment =
         std::max(kCacheLine, alignof(Node));
 
