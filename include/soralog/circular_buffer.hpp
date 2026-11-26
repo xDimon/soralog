@@ -35,7 +35,8 @@ namespace soralog {
 
   /**
    * @class CircularBuffer
-   * @brief A bounded MPMC queue with fixed capacity and in-place elements.
+   * @brief A bounded multi-producer queue with fixed capacity and in-place
+   * elements, consumed by one thread at a time.
    *
    * Implements the bounded queue of Dmitry Vyukov. Every slot carries a
    * sequence number telling whose turn it is; with `pos` being a position
@@ -49,10 +50,12 @@ namespace soralog {
    * Doubling keeps "published" (odd) apart from "free" (even) even for
    * capacity 1, where the original scheme is ambiguous.
    *
-   * A position is claimed by CAS on the shared counter of its side, so the
-   * only contended operation is one CAS per element. The element is built
-   * right in the slot and published when the returned NodeRef is destroyed;
-   * a consumer reads it in place and releases the slot the same way.
+   * A producer claims a position by CAS on the shared counter, so the only
+   * contended operation is one CAS per element. Consumers take turns (see
+   * get()), so the consumer advances its counter by a plain store. The
+   * element is built right in the slot and published when the returned
+   * NodeRef is destroyed; the consumer reads it in place and releases the
+   * slot the same way.
    *
    * Not lock-free in the strict sense: a producer suspended between claiming
    * a position and publishing it holds back consumption of the elements after
@@ -118,6 +121,7 @@ namespace soralog {
     class NodeRef {
       Node *node_ = nullptr;
       size_t seq_ = 0;  ///< Sequence number to store on destruction
+      size_t pos_ = 0;  ///< Position of the element in the stream
 
      public:
       NodeRef() noexcept = default;
@@ -126,7 +130,8 @@ namespace soralog {
       NodeRef &operator=(NodeRef &&) noexcept = delete;
       NodeRef &operator=(const NodeRef &) = delete;
 
-      NodeRef(Node &node, size_t seq) noexcept : node_(&node), seq_(seq) {}
+      NodeRef(Node &node, size_t seq, size_t pos) noexcept
+          : node_(&node), seq_(seq), pos_(pos) {}
 
       /**
        * @brief Publishes (producer) or releases (consumer) the slot.
@@ -161,6 +166,15 @@ namespace soralog {
        */
       explicit operator bool() const noexcept {
         return node_ != nullptr;
+      }
+
+      /**
+       * @brief Gets the position of the element in the infinite stream of
+       * elements: 0 for the first element ever put, 1 for the next one, etc.
+       * @return Position; 0 for an empty reference.
+       */
+      size_t position() const noexcept {
+        return pos_;
       }
     };
 
@@ -227,13 +241,14 @@ namespace soralog {
     }
 
     /**
-     * @brief Checks whether the oldest element is published and can be got.
+     * @brief Checks whether the element at head() is published.
      *
      * Unlike size() it ignores elements being written right now. Intended for
      * a consumer that is about to stop: after the last get() returned nothing
      * it tells whether something was published in the meantime.
      *
-     * @return True if get() would return an element.
+     * @return True if get() would return an element. A consumer reading in
+     * place may have read that element already: it is not released yet.
      */
     bool has_ready() const noexcept {
       const auto pos = dequeue_pos_.load(std::memory_order_acquire);
@@ -262,7 +277,7 @@ namespace soralog {
           if (enqueue_pos_.compare_exchange_weak(
                   pos, pos + 1, std::memory_order_relaxed)) {
             slot.init(std::forward<Args>(args)...);
-            return NodeRef(slot, 2 * pos + 1);
+            return NodeRef(slot, 2 * pos + 1, pos);
           }
           // Failed CAS has reloaded pos
         } else if (diff < 0) {
@@ -280,31 +295,76 @@ namespace soralog {
      *
      * The slot is released when the returned reference is destroyed.
      *
+     * Consumers take turns: calls must not overlap, and the caller orders
+     * each call after the previous one (e.g. by a lock or by a flag set with
+     * acquire and cleared with release). So the position is advanced by a
+     * plain store, not claimed by CAS.
+     *
      * @return A reference to the retrieved node, or empty if there is no
      * published element.
      */
     NodeRef get() noexcept(IF_RELEASE) {
-      auto pos = dequeue_pos_.load(std::memory_order_relaxed);
-      while (true) {
-        auto &slot = node(pos);
-        const auto seq = slot.seq.load(std::memory_order_acquire);
-        const auto diff = static_cast<std::ptrdiff_t>(seq)
-                        - static_cast<std::ptrdiff_t>(2 * pos + 1);
-        if (diff == 0) {
-          // Element is published: claim the position
-          if (dequeue_pos_.compare_exchange_weak(
-                  pos, pos + 1, std::memory_order_relaxed)) {
-            return NodeRef(slot, 2 * (pos + capacity_));
-          }
-          // Failed CAS has reloaded pos
-        } else if (diff < 0) {
-          // Buffer is empty, or the element is not published yet
-          return {};
-        } else {
-          // Another consumer has claimed this position
-          pos = dequeue_pos_.load(std::memory_order_relaxed);
-        }
+      const auto pos = dequeue_pos_.load(std::memory_order_relaxed);
+      auto &slot = node(pos);
+      if (slot.seq.load(std::memory_order_acquire) != 2 * pos + 1) {
+        // Buffer is empty, or the element is not published yet
+        return {};
       }
+      dequeue_pos_.store(pos + 1, std::memory_order_relaxed);
+      return NodeRef(slot, 2 * (pos + capacity_), pos);
+    }
+
+    // The functions below serve a consumer that does not call get(): it
+    // reads published elements in place, several at a time, and releases
+    // them together, storing its position once for all of them. Like get(),
+    // they are called by one consumer at a time.
+
+    /**
+     * @brief Gets the position of the oldest element not released yet.
+     * @return The position; for the single consumer only.
+     */
+    size_t head() const noexcept {
+      return dequeue_pos_.load(std::memory_order_relaxed);
+    }
+
+    /**
+     * @brief Gets the position the next producer is going to claim.
+     * @return The position; positions from head() up to it are claimed,
+     * published or not yet.
+     */
+    size_t tail() const noexcept {
+      return enqueue_pos_.load(std::memory_order_acquire);
+    }
+
+    /**
+     * @brief Checks whether the element of a position is published.
+     * @param pos Position from head() to head() + capacity().
+     * @return True if the element can be read by at().
+     */
+    bool ready(size_t pos) const noexcept {
+      return node(pos).seq.load(std::memory_order_acquire) == 2 * pos + 1;
+    }
+
+    /**
+     * @brief Reads a published element in place.
+     * @param pos Position for which ready() has returned true.
+     * @return The element; valid until the position is released.
+     */
+    const T &at(size_t pos) const noexcept {
+      return node(pos).item();
+    }
+
+    /**
+     * @brief Releases the positions from head() up to the given one: their
+     * slots become free for producers.
+     * @param to Position after the last one released; every position before
+     * it must have been ready.
+     */
+    void release(size_t to) noexcept {
+      for (auto pos = head(); pos < to; ++pos) {
+        node(pos).seq.store(2 * (pos + capacity_), std::memory_order_release);
+      }
+      dequeue_pos_.store(to, std::memory_order_release);
     }
 
    private:

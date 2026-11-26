@@ -170,6 +170,7 @@ namespace soralog {
         return;
       }
       if (underlying_sinks_.empty()) {
+        size_t position = 0;
         for (size_t attempt = 0;; ++attempt) {
           {
             auto node = events_.put(name,
@@ -181,6 +182,7 @@ namespace soralog {
 
             // Event is queued successfully
             LIKELY_IF((bool)node) {
+              position = node.position();
               break;
             }
           }
@@ -201,10 +203,12 @@ namespace soralog {
 
         // Flush right away at zero latency. Otherwise wake the worker in
         // advance, before the buffer is full and producers have to flush it
-        // themselves
+        // themselves. The fill is read at every few positions only, since it
+        // reads the counters that all producers and the consumer write
         if (latency_ == std::chrono::milliseconds::zero()) {
           flush();
-        } else if (events_.size() >= events_.capacity() * 4 / 5) {
+        } else if ((position & fill_check_mask_) == 0
+                   and events_.size() >= fillThreshold(events_.capacity())) {
           async_flush();
         }
       } else {
@@ -239,6 +243,10 @@ namespace soralog {
    protected:
     /**
      * @brief Takes the next event unless the limit is exhausted.
+     *
+     * Calls must not overlap: one thread takes events at a time, as
+     * CircularBuffer::get() requires.
+     *
      * @param limit Number of events still allowed to take; decremented on
      * each call, even if nothing is taken.
      * @return The event, or nothing if the limit is exhausted or there is no
@@ -264,6 +272,42 @@ namespace soralog {
     CircularBuffer<Event> events_;             ///< Event buffer.
     const std::vector<std::shared_ptr<Sink>> underlying_sinks_{};  ///< Sinks.
     // NOLINTEND(cppcoreguidelines-non-private-member-variables-in-classes)
+
+   private:
+    /// Longest interval, in positions, between reads of the buffer fill
+    static constexpr size_t kFillCheckInterval = 16;
+
+    /**
+     * @brief Gets the fill of the buffer at which the worker is woken up.
+     * @param capacity Buffer capacity.
+     * @return Number of events.
+     */
+    static constexpr size_t fillThreshold(size_t capacity) noexcept {
+      return capacity * 4 / 5;
+    }
+
+    /**
+     * @brief Gets the mask of positions after which the fill is read.
+     *
+     * The interval is a power of two not above the room left over the
+     * threshold: the fill reaches the threshold at some position, and at the
+     * next checked one the buffer is not full yet. A full buffer does not
+     * depend on this: push() requests a flush when put() fails.
+     *
+     * @param capacity Buffer capacity.
+     * @return Mask: the fill is read after the positions it is zero for.
+     */
+    static constexpr size_t fillCheckMask(size_t capacity) noexcept {
+      const size_t room = capacity - fillThreshold(capacity);
+      size_t interval = 1;
+      while (interval * 2 <= room and interval * 2 <= kFillCheckInterval) {
+        interval *= 2;
+      }
+      return interval - 1;
+    }
+
+    /// Mask of positions after which the fill is read, see fillCheckMask()
+    const size_t fill_check_mask_ = fillCheckMask(events_.capacity());
   };
 
 }  // namespace soralog

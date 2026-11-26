@@ -233,6 +233,34 @@ TEST_F(CircularBufferTest, PutGet) {
 }
 
 /**
+ * @brief Test positions reported by references.
+ *
+ * @given A CircularBuffer of small capacity.
+ * @when Elements are put and got over several laps of the buffer.
+ * @then Each reference reports the position of its element in the stream,
+ * the same for its put and its get; an empty reference reports zero.
+ */
+TEST_F(CircularBufferTest, Position) {
+  constexpr size_t capacity = 3;
+  CircularBuffer<Data> testee(capacity);
+
+  for (size_t pos = 0; pos < capacity * 4; ++pos) {
+    {
+      auto ref_put = testee.put('x');
+      ASSERT_TRUE(ref_put);
+      EXPECT_EQ(ref_put.position(), pos);
+    }
+    auto ref_get = testee.get();
+    ASSERT_TRUE(ref_get);
+    EXPECT_EQ(ref_get.position(), pos);
+  }
+
+  auto ref_none = testee.get();
+  EXPECT_FALSE(ref_none);
+  EXPECT_EQ(ref_none.position(), 0);
+}
+
+/**
  * @brief Test concurrent access to the buffer (multi-threaded).
  *
  * @given A CircularBuffer shared between producer and consumer threads.
@@ -329,4 +357,54 @@ TEST_F(CircularBufferTest, Mutual) {
 #endif
   prod.join();
   cons.join();
+}
+
+/**
+ * @brief Test reading in place and releasing together by the only consumer.
+ *
+ * @given A CircularBuffer with a few published elements and one claimed but
+ *       not published.
+ * @when The consumer reads the published ones in place and releases them.
+ * @then It sees which positions are published and which are claimed, the
+ *       elements stay until released, and released slots take new elements.
+ */
+TEST_F(CircularBufferTest, SingleConsumer) {
+  const size_t capacity = 4;
+  CircularBuffer<Data> testee(capacity);
+
+  for (char c : {'a', 'b', 'c'}) {
+    ASSERT_TRUE(testee.put(c));
+  }
+  {
+    auto claimed = testee.put('d');  // Published when it goes out of scope
+    ASSERT_TRUE(claimed);
+
+    EXPECT_EQ(testee.head(), 0u);
+    EXPECT_EQ(testee.tail(), 4u);
+    EXPECT_TRUE(testee.ready(0));
+    EXPECT_TRUE(testee.ready(2));
+    EXPECT_FALSE(testee.ready(3));
+    EXPECT_EQ(testee.at(0).c(), 'a');
+    EXPECT_EQ(testee.at(2).c(), 'c');
+    EXPECT_FALSE(testee.put('x'));  // Full: nothing released yet
+  }
+  EXPECT_TRUE(testee.ready(3));
+  EXPECT_EQ(testee.size(), 4u);
+
+  testee.release(2);
+  EXPECT_EQ(testee.head(), 2u);
+  EXPECT_EQ(testee.size(), 2u);
+  EXPECT_EQ(testee.at(2).c(), 'c');  // Not released, still there
+
+  ASSERT_TRUE(testee.put('e'));
+  ASSERT_TRUE(testee.put('f'));
+  EXPECT_FALSE(testee.put('g'));
+  EXPECT_TRUE(testee.ready(5));
+  EXPECT_EQ(testee.at(4).c(), 'e');
+  EXPECT_EQ(testee.at(5).c(), 'f');
+
+  testee.release(6);
+  EXPECT_EQ(testee.size(), 0u);
+  EXPECT_FALSE(testee.ready(6));
+  EXPECT_EQ(testee.tail(), 6u);
 }
