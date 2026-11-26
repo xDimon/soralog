@@ -29,9 +29,13 @@ namespace soralog {
 
   // Flushes the event queue by discarding all stored events
   void SinkToNowhere::flush() noexcept {
+    if (draining_.test_and_set(std::memory_order_acquire)) {
+      return;  // Another thread discards them
+    }
     while (events_.size() > 0) {
       std::ignore = events_.get();  // Discard each event
     }
+    draining_.clear(std::memory_order_release);
   }
 
   // Async flush is identical to flush, as there is no background processing

@@ -55,11 +55,17 @@ namespace {
 int main(int argc, char **argv) {
   const auto opt = bench::compare::parse(argc, argv);
   const std::string settings =
-      "event queue " + std::to_string(opt.capacity) + " events, message limit "
-      + std::to_string(opt.message_length) + " B, write buffer "
+#if SORALOG_RING_PER_THREAD
+      "event queue: a ring of " + std::to_string(opt.capacity)
+      + " events per writer thread"
+#else
+      "event queue: one ring of " + std::to_string(opt.capacity) + " events"
+#endif
+      + ", message limit " + std::to_string(opt.message_length)
+      + " B, write buffer "
       + (opt.buffer_size ? std::to_string(*opt.buffer_size) + " B" : "default")
       + ", latency " + std::to_string(opt.latency_ms)
-      + " ms; full queue: producer waits";
+      + " ms; full ring: producer waits";
   return bench::compare::run(opt, "soralog", SORALOG_VERSION, settings, [&] {
     return std::make_unique<SoralogTarget>(opt);
   });

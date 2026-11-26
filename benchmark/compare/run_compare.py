@@ -43,9 +43,10 @@ LOGGERS = {
 
 # How each adapter maps the common settings; see the adapters' sources
 SETTINGS = {
-    "soralog": "Logger -> SinkToFile; event queue of `capacity` events, "
-               "message limit, write buffer and latency as given; a full "
-               "queue makes the producer wait.",
+    "soralog": "Logger -> SinkToFile; event queue of rings of `capacity` "
+               "events: one ring per writer thread on 64-bit ARM, one "
+               "shared ring elsewhere; message limit, write buffer and "
+               "latency as given; a full ring makes the producer wait.",
     "spdlog-async": "async_logger, 1 worker, queue of `capacity` messages, "
                     "overflow policy `block`; file sink as basic_file_sink_mt "
                     "(stdio buffer); latency mapped to a periodic flush.",
@@ -481,8 +482,9 @@ def summary(platforms):
 
 
 def queue_memory(row):
-    """Memory of the soralog event queue: a slot holds 112 bytes of event
-    and the message limit, rounded up to 128 bytes."""
+    """Memory of a ring of the soralog event queue: a slot holds 112 bytes
+    of event and the message limit, rounded up to 128 bytes. On 64-bit ARM
+    every writer thread has a ring of its own."""
     slot = (112 + int(row["message_length"]) + 127) // 128 * 128
     size = int(row["capacity"]) * slot
     return f"{size / 2**20:.2f} MiB" if size >= 2**20 else f"{size // 1024} KiB"
@@ -512,7 +514,7 @@ def settings_tables(rows):
             header += ["dlv p50", "dlv p99", "dlv max"]
         header.append("bg CPU")
         if memory:
-            header.append("queue memory")
+            header.append("ring memory")
         header.append("Verified")
         lines.append("| " + " | ".join(header) + " |")
         lines.append("|" + "|".join(["---:"] * len(header)) + "|")

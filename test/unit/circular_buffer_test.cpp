@@ -261,6 +261,35 @@ TEST_F(CircularBufferTest, Position) {
 }
 
 /**
+ * @brief Test requesting slots for writing.
+ *
+ * @given A CircularBuffer with padding, so that a slot spans several lines.
+ * @when Elements are put with the claimed slot requested for writing, and
+ *       the next slot is requested after every put, both by more bytes than
+ *       a slot has.
+ * @then The elements and their positions are the same as without the
+ *       requests.
+ */
+TEST_F(CircularBufferTest, Prefetch) {
+  constexpr size_t capacity = 3;
+  CircularBuffer<Data> testee(capacity, 200);
+
+  for (size_t pos = 0; pos < capacity * 4; ++pos) {
+    const auto filler = static_cast<char>('a' + pos);
+    {
+      auto ref_put = testee.put<4096>(filler);
+      ASSERT_TRUE(ref_put);
+      EXPECT_EQ(ref_put.position(), pos);
+    }
+    testee.prefetch(pos + 1, 0, 4096);
+    auto ref_get = testee.get();
+    ASSERT_TRUE(ref_get);
+    EXPECT_EQ(ref_get.position(), pos);
+    EXPECT_EQ(*ref_get, Data(filler));
+  }
+}
+
+/**
  * @brief Test concurrent access to the buffer (multi-threaded).
  *
  * @given A CircularBuffer shared between producer and consumer threads.

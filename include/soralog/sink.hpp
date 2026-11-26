@@ -15,8 +15,8 @@
 
 #include <fmt/format.h>
 
-#include <soralog/circular_buffer.hpp>
 #include <soralog/event.hpp>
+#include <soralog/event_queue.hpp>
 
 // <windows.h> defines macros ERROR and IGNORE, named like values used here:
 // hide them for this header and restore after, whatever the include order
@@ -51,8 +51,8 @@ namespace soralog {
    * @class Sink
    * @brief Base class for all log sinks.
    *
-   * Accumulates events in a circular buffer without locks and flushes them
-   * to the destination when needed.
+   * Accumulates events in an event queue, without locks on the path of a
+   * logging call, and flushes them to the destination when needed.
    */
   class Sink {
    public:
@@ -88,7 +88,9 @@ namespace soralog {
      * @param name Sink name.
      * @param level Minimum log level.
      * @param thread_info_type Thread info logging type.
-     * @param max_events Max events in buffer.
+     * @param ring_capacity Capacity of a ring of the event queue, in events:
+     * of the only ring, or of each ring with a ring per thread (see
+     * SORALOG_RING_PER_THREAD).
      * @param max_message_length Max log message length.
      * @param max_buffer_size Max buffer size.
      * @param latency Maximum write delay, in milliseconds.
@@ -97,7 +99,7 @@ namespace soralog {
     Sink(std::string name,
          Level level,
          ThreadInfoType thread_info_type,
-         size_t max_events,
+         size_t ring_capacity,
          size_t max_message_length,
          size_t max_buffer_size,
          size_t latency,
@@ -109,7 +111,7 @@ namespace soralog {
           max_buffer_size_(max_buffer_size),
           latency_(latency),
           at_fault_(at_fault),
-          events_(max_events, max_message_length) {
+          events_(ring_capacity, max_message_length) {
       // Auto-fix buffer size
       if (max_buffer_size_ < max_message_length * 2) {
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
@@ -170,15 +172,23 @@ namespace soralog {
         return;
       }
       if (underlying_sinks_.empty()) {
+        // The slot of an event is requested for writing ahead of the writes:
+        // in a ring of the thread, the next slot right after publishing, as
+        // it is going to be the thread's own as well; in a shared ring, where
+        // it may be another thread's, the rest of the slot right after
+        // claiming it
+        constexpr bool kShared = decltype(events_)::kShared;
+        auto &ring = events_.ring();
         size_t position = 0;
         for (size_t attempt = 0;; ++attempt) {
           {
-            auto node = events_.put(name,
-                                    thread_info_type_,
-                                    level,
-                                    format,
-                                    max_message_length_,
-                                    args...);
+            auto node = ring.put<kShared ? kPrefetchBytes : 0>(
+                name,
+                thread_info_type_,
+                level,
+                format,
+                max_message_length_,
+                args...);
 
             // Event is queued successfully
             LIKELY_IF((bool)node) {
@@ -200,15 +210,21 @@ namespace soralog {
             async_flush();
           }
         }
+        if constexpr (not kShared) {
+          ring.prefetch(position + 1, 0, kPrefetchBytes);
+        }
 
         // Flush right away at zero latency. Otherwise wake the worker in
-        // advance, before the buffer is full and producers have to flush it
-        // themselves. The fill is read at every few positions only, since it
-        // reads the counters that all producers and the consumer write
+        // advance, before the queue is full and producers have to flush it
+        // themselves: once it holds about 80% of the capacity of a ring, as
+        // estimated by the ring of this thread times the number of rings.
+        // The fill is read at every few positions of the ring only, since it
+        // reads the counters that its producers and the consumer write
         if (latency_ == std::chrono::milliseconds::zero()) {
           flush();
         } else if ((position & fill_check_mask_) == 0
-                   and events_.size() >= fillThreshold(events_.capacity())) {
+                   and ring.size() * events_.rings()
+                           >= fillThreshold(ring.capacity())) {
           async_flush();
         }
       } else {
@@ -244,17 +260,24 @@ namespace soralog {
     /**
      * @brief Takes the next event unless the limit is exhausted.
      *
-     * Calls must not overlap: one thread takes events at a time, as
-     * CircularBuffer::get() requires.
+     * Calls must not overlap: one thread takes events at a time, as the
+     * event queue requires. The event is valid until the next call, not as
+     * long as the returned reference is kept: with a ring per thread the
+     * reference does not hold the slot. Take events until nothing is
+     * returned: the call that finds the limit exhausted frees the slots of
+     * the events taken.
      *
      * @param limit Number of events still allowed to take; decremented on
      * each call, even if nothing is taken.
-     * @return The event, or nothing if the limit is exhausted or there is no
-     * published event.
+     * @return The event, or nothing if the limit is exhausted, there is no
+     * published event, the next event is not published yet, or with a ring
+     * per thread the events are held back for the order of time.
      */
-    CircularBuffer<Event>::NodeRef take_event(size_t &limit) noexcept(
+    EventQueue<Event, Event::Order>::Ref take_event(size_t &limit) noexcept(
         IF_RELEASE) {
       if (limit == 0) {
+        // The consumer stops: free the slots of the events it has taken
+        events_.release();
         return {};
       }
       --limit;
@@ -269,13 +292,17 @@ namespace soralog {
     const size_t max_buffer_size_;             ///< Max buffer size.
     const std::chrono::milliseconds latency_;  ///< Max write delay.
     const AtFaultReactionType at_fault_;       ///< Behavior on write failure.
-    CircularBuffer<Event> events_;             ///< Event buffer.
+    EventQueue<Event, Event::Order> events_;   ///< Event queue.
     const std::vector<std::shared_ptr<Sink>> underlying_sinks_{};  ///< Sinks.
     // NOLINTEND(cppcoreguidelines-non-private-member-variables-in-classes)
 
    private:
     /// Longest interval, in positions, between reads of the buffer fill
     static constexpr size_t kFillCheckInterval = 16;
+
+    /// Bytes of a slot requested for writing ahead of the writes: an event
+    /// with a short message takes about as much
+    static constexpr size_t kPrefetchBytes = 256;
 
     /**
      * @brief Gets the fill of the buffer at which the worker is woken up.
@@ -306,8 +333,9 @@ namespace soralog {
       return interval - 1;
     }
 
-    /// Mask of positions after which the fill is read, see fillCheckMask()
-    const size_t fill_check_mask_ = fillCheckMask(events_.capacity());
+    /// Mask of positions of a ring after which the fill is read, see
+    /// fillCheckMask()
+    const size_t fill_check_mask_ = fillCheckMask(events_.ring_capacity());
   };
 
 }  // namespace soralog

@@ -19,6 +19,7 @@
 #include <mutex>
 #include <new>
 #include <stdexcept>
+#include <type_traits>
 
 #include <soralog/circular_buffer.hpp>
 
@@ -33,7 +34,20 @@
  *  - size(), capacity(), has_ready(), rings() and ring_capacity() may be
  *    called from any thread; has_ready() tells whether a published element
  *    is not taken yet, see the queues for what else it counts.
+ *
+ * SORALOG_RING_PER_THREAD selects the queue of the sinks: a ring per
+ * producer thread on 64-bit ARM, where the shared counter of one ring
+ * limits several producers, and one shared ring elsewhere. It changes the
+ * layout of Sink: the library and its users must be built with one value.
  */
+
+#ifndef SORALOG_RING_PER_THREAD
+#if defined(__aarch64__) or defined(__arm64__) or defined(_M_ARM64)
+#define SORALOG_RING_PER_THREAD 1
+#else
+#define SORALOG_RING_PER_THREAD 0
+#endif
+#endif
 
 // Keeps the slow path of a producer out of line, so that the fast path is
 // inlined into the caller
@@ -68,6 +82,9 @@ namespace soralog {
     using Ring = CircularBuffer<T>;
     /// Reference to a taken element; releases its slot when destroyed.
     using Ref = typename Ring::NodeRef;
+    /// The threads put into one ring: the slots next to the one of a thread
+    /// are written by others.
+    static constexpr bool kShared = true;
 
     SharedRing() = delete;
     SharedRing(SharedRing &&) noexcept = delete;
@@ -298,6 +315,9 @@ namespace soralog {
   class PerThreadRings final {
    public:
     using Ring = CircularBuffer<T>;
+    /// A thread puts into a ring of its own while there are no more threads
+    /// than rings: the next slot of its ring is going to be its own as well.
+    static constexpr bool kShared = false;
     /// Maximum number of rings.
     static constexpr size_t kMaxRings = detail::RingDirectory::kMaxRings;
     /// Maximum number of slots of a ring looked at in a round.
@@ -706,6 +726,12 @@ namespace soralog {
     /// Keys of the windows of the rings
     alignas(kCacheLine) std::array<int64_t, kMaxRings * kWindow> keys_{};
   };
+
+  /// Event queue of the sinks.
+  template <typename T, typename Order>
+  using EventQueue = std::conditional_t<SORALOG_RING_PER_THREAD,
+                                        PerThreadRings<T, Order>,
+                                        SharedRing<T>>;
 
 }  // namespace soralog
 

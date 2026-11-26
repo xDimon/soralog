@@ -51,7 +51,9 @@ namespace soralog {
      * @param stream_type Target output stream (stdout or stderr).
      * @param with_color Enables colored output if true.
      * @param thread_info_type Optional thread info inclusion.
-     * @param capacity Optional event buffer capacity.
+     * @param ring_capacity Optional capacity of a ring of the event queue,
+     * in events: of the only ring, or of each ring with a ring per thread
+     * (see SORALOG_RING_PER_THREAD).
      * @param max_message_length Optional max log message length.
      * @param buffer_size Optional total buffer size.
      * @param latency Optional max time before automatic flush.
@@ -63,7 +65,7 @@ namespace soralog {
                   Stream stream_type,
                   bool with_color = false,
                   std::optional<ThreadInfoType> thread_info_type = {},
-                  std::optional<size_t> capacity = {},
+                  std::optional<size_t> ring_capacity = {},
                   std::optional<size_t> max_message_length = {},
                   std::optional<size_t> buffer_size = {},
                   std::optional<size_t> latency = {},
@@ -103,22 +105,38 @@ namespace soralog {
      */
     void run();
 
+    /// Outcome of a flush.
+    struct FlushResult {
+      /// The limit has cut the flush short. Otherwise the queue has given
+      /// out all it could: it is empty, its next event is not published yet,
+      /// or the events are held back.
+      bool cut_short = false;
+      /// Events are held back to keep the order: time until they may go
+      /// out; zero if none are.
+      std::chrono::nanoseconds hold_time{};
+    };
+
     /**
      * @brief Writes out queued events.
      * @param wait Wait for the thread flushing now, if any, and write out the
      * rest after it; otherwise leave the work to that thread.
      * @param bounded Take only the events queued before the flush started, so
      * that a producer flushing does not drain the events of others endlessly;
-     * otherwise up to the capacity, enough for the worker to batch writes.
+     * otherwise up to the capacity, enough for the worker to batch writes,
+     * and the events may be held back for the order.
+     * @return Outcome of the last flush: whether the limit has cut it short;
+     * how long events are held back.
      */
-    void internal_flush(bool wait = false, bool bounded = true) noexcept;
+    FlushResult internal_flush(bool wait = false, bool bounded = true) noexcept;
 
     /**
      * @brief Writes out queued events; called with flush_in_progress_ set.
      * @param limit Maximum number of events to write out.
      * @param flush_stream Flush the output stream when done.
+     * @return True if the limit has cut the flush short, see
+     * FlushResult::cut_short.
      */
-    void flush_events(size_t limit, bool flush_stream) noexcept;
+    bool flush_events(size_t limit, bool flush_stream) noexcept;
 
     /// Reference to the output stream (stdout or stderr).
     std::ostream &stream_;
@@ -145,8 +163,10 @@ namespace soralog {
     /// output stream too.
     std::atomic_bool need_to_flush_ = false;
 
-    /// Timestamp for the next scheduled flush.
-    std::atomic<std::chrono::steady_clock::time_point> next_flush_ =
+    /// Latency deadline: the worker writes by then at the latest, earlier if
+    /// needed, and holds no events back for the order past it. Moved latency
+    /// ahead each time a flush writes its buffer out.
+    std::atomic<std::chrono::steady_clock::time_point> flush_deadline_ =
         std::chrono::steady_clock::time_point();
 
     /// Flag to prevent concurrent flushing operations.
@@ -156,6 +176,10 @@ namespace soralog {
     /// Number of the last finished flush; changed only under
     /// flush_in_progress_.
     std::atomic_size_t flushes_done_ = 0;
+    /// A request to flush the stream taken by a flush holding events back:
+    /// the events of the requester may be among them, so the next flush
+    /// flushes the stream for it. Under flush_in_progress_
+    bool stream_flush_held_ = false;
 
     /// Second of the last formatted date, kept between flushes
     int64_t cached_sec_ = -1;

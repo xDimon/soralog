@@ -11,6 +11,7 @@
 #include <iostream>
 #include <string_view>
 #include <thread>
+#include <utility>
 
 #include <fmt/color.h>
 #include <fmt/format.h>
@@ -260,7 +261,7 @@ namespace soralog {
                                Stream stream_type,
                                bool with_color,
                                std::optional<ThreadInfoType> thread_info_type,
-                               std::optional<size_t> capacity,
+                               std::optional<size_t> ring_capacity,
                                std::optional<size_t> max_message_length,
                                std::optional<size_t> buffer_size,
                                std::optional<size_t> latency,
@@ -268,7 +269,7 @@ namespace soralog {
       : Sink(std::move(name),
              level,
              thread_info_type.value_or(ThreadInfoType::NONE),
-             capacity.value_or(1u << 6),  // Default: 64 events in queue
+             ring_capacity.value_or(1u << 6),  // Default: 64 events in a ring
              max_message_length.value_or(
                  1u << 10),                   // Default: 1024 bytes per message
              buffer_size.value_or(1u << 17),  // Default: 128 KB buffer
@@ -331,9 +332,11 @@ namespace soralog {
     internal_flush(true);
   }
 
-  void SinkToConsole::internal_flush(bool wait, bool bounded) noexcept {
+  SinkToConsole::FlushResult SinkToConsole::internal_flush(
+      bool wait, bool bounded) noexcept {
+    FlushResult outcome;
     // Runs a flush; called with flush_in_progress_ set
-    auto flush_once = [this, bounded] {
+    auto flush_once = [this, bounded, &outcome] {
       const auto number =
           flushes_started_.fetch_add(1, std::memory_order_relaxed) + 1;
       // Pairs with the fence in the waiting branch: either the waiter sees
@@ -341,10 +344,30 @@ namespace soralog {
       std::atomic_thread_fence(std::memory_order_seq_cst);
       // Take the request to flush the stream before counting the events: the
       // requester has queued its events before, so they are counted
-      const bool flush_stream =
+      bool flush_stream =
           need_to_flush_.exchange(false, std::memory_order_acq_rel);
-      flush_events(bounded ? events_.size() : events_.capacity(), flush_stream);
-      flushes_done_.store(number, std::memory_order_release);
+      if (std::exchange(stream_flush_held_, false)) {
+        flush_stream = true;
+      }
+      // Only the worker holds events back for the order, and not when all of
+      // them must go out: on stop, by the deadline
+      events_.hold_back(
+          not bounded and not need_to_finalize_.load(std::memory_order_acquire)
+          and std::chrono::steady_clock::now()
+                  < flush_deadline_.load(std::memory_order_acquire));
+      outcome.cut_short = flush_events(
+          bounded ? events_.size() : events_.capacity(), flush_stream);
+      outcome.hold_time = events_.hold_time();
+      // A flush holding events back has not written all the events queued
+      // before it: whoever waits for it waits on and flushes itself, and the
+      // request it has taken passes on to the flush that writes them, which
+      // flushes the stream. Not put back into need_to_flush_: that would
+      // wake the worker at once while it holds events back
+      if (outcome.hold_time == std::chrono::nanoseconds::zero()) {
+        flushes_done_.store(number, std::memory_order_release);
+      } else if (flush_stream) {
+        stream_flush_held_ = true;
+      }
     };
     if (wait) {
       // The caller wants its events written out on return. A flush takes the
@@ -357,7 +380,7 @@ namespace soralog {
            flush_in_progress_.test_and_set(std::memory_order_acquire);
            ++attempt) {
         if (flushes_done_.load(std::memory_order_acquire) > started) {
-          return;  // Done by another thread
+          return outcome;  // Done by another thread
         }
         if (attempt >= 64) {
           std::this_thread::yield();
@@ -378,14 +401,16 @@ namespace soralog {
         flush_in_progress_.clear(std::memory_order_release);
         // An event published while the flag was held may have been missed
         // both by flush_events() and by its own producer, which found the flag
-        // set. The worker takes it; a bounded flush leaves it to the producer,
-        // which flushes synchronously after queueing anyway
+        // set. The worker takes it, at once if the flush stopped at the limit,
+        // otherwise by the deadline; a bounded flush leaves it to the
+        // producer, which flushes synchronously after queueing anyway
         std::atomic_thread_fence(std::memory_order_seq_cst);
-      } while (not bounded and events_.has_ready());
+      } while (not bounded and outcome.cut_short and events_.has_ready());
     }
+    return outcome;
   }
 
-  void SinkToConsole::flush_events(size_t limit, bool flush_stream) noexcept {
+  bool SinkToConsole::flush_events(size_t limit, bool flush_stream) noexcept {
     auto *const begin = buff_.data();
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
     auto *const end = buff_.data() + buff_.size();
@@ -510,9 +535,9 @@ namespace soralog {
           or (not appended)
           or (++unchecked % kDeadlineCheckInterval == 0
               and std::chrono::steady_clock::now()
-                      >= next_flush_.load(std::memory_order_acquire))) {
-        next_flush_.store(std::chrono::steady_clock::now() + latency_,
-                          std::memory_order_release);
+                      >= flush_deadline_.load(std::memory_order_acquire))) {
+        flush_deadline_.store(std::chrono::steady_clock::now() + latency_,
+                              std::memory_order_release);
         stream_.write(begin, ptr - begin);  // Output to console.
         ptr = begin;                        // Reset buffer pointer.
       }
@@ -521,11 +546,12 @@ namespace soralog {
         continue;  // Take the next event
       }
 
-      // Queue is drained: push written data out if requested
+      // Nothing more to take: push written data out if requested
       if (flush_stream) {
         stream_.flush();  // Ensure logs are printed immediately.
       }
-      break;
+      // Nothing more to take, unless the limit is exhausted
+      return limit == 0;
     }
   }
 
@@ -534,29 +560,40 @@ namespace soralog {
     util::setThreadName("log:" + name_);
 
     // Initialize the next flush time with the current time.
-    next_flush_.store(std::chrono::steady_clock::now(),
-                      std::memory_order_relaxed);
+    flush_deadline_.store(std::chrono::steady_clock::now(),
+                          std::memory_order_relaxed);
 
+    auto wake_up = flush_deadline_.load(std::memory_order_relaxed);
     while (true) {
       {
         std::unique_lock lock(mutex_);
-        // Wait until the next scheduled flush time or until a flush request is
-        // received.
-        condvar_.wait_until(
-            lock, next_flush_.load(std::memory_order_relaxed), [this] {
-              return need_to_flush_.load(std::memory_order_relaxed)
-                  or need_to_finalize_.load(std::memory_order_relaxed);
-            });
+        // Wait until the wake-up time or until a flush request is received.
+        condvar_.wait_until(lock, wake_up, [this] {
+          return need_to_flush_.load(std::memory_order_relaxed)
+              or need_to_finalize_.load(std::memory_order_relaxed);
+        });
       }
 
       // Perform flushing of accumulated log messages.
-      internal_flush(false, false);
+      const auto flushed = internal_flush(false, false);
 
       // If finalization is requested and all events are processed, exit the
       // loop.
       if (need_to_finalize_.load(std::memory_order_acquire)
           && events_.size() == 0) {
         return;
+      }
+
+      wake_up = flush_deadline_.load(std::memory_order_acquire);
+      const auto now = std::chrono::steady_clock::now();
+      // Events held back for the order may go out by then, whether or not
+      // the producer they wait for has published
+      if (flushed.hold_time != std::chrono::nanoseconds::zero()) {
+        wake_up = std::min(
+            wake_up,
+            now
+                + std::chrono::duration_cast<
+                    std::chrono::steady_clock::duration>(flushed.hold_time));
       }
     }
   }

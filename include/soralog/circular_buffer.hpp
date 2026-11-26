@@ -283,11 +283,15 @@ namespace soralog {
      *
      * The element is published when the returned reference is destroyed.
      *
+     * @tparam kPrefetch Bytes at the start of the claimed slot to request for
+     * writing (see prefetch()) before the element is built in it; none by
+     * default. Pays when other producers write the neighbouring slots, and
+     * the lines of this one are not in the cache of the thread.
      * @tparam Args Argument types for constructing the element.
      * @param args Arguments forwarded to the element's constructor.
      * @return A reference to the created node, or an empty reference if full.
      */
-    template <typename... Args>
+    template <size_t kPrefetch = 0, typename... Args>
     [[nodiscard]] NodeRef put(Args &&...args) noexcept(IF_RELEASE) {
       auto pos = enqueue_pos_.load(std::memory_order_relaxed);
       while (true) {
@@ -299,6 +303,10 @@ namespace soralog {
           // Slot is free for this position: claim the position
           if (enqueue_pos_.compare_exchange_weak(
                   pos, pos + 1, std::memory_order_relaxed)) {
+            if constexpr (kPrefetch > kPrefetchStep) {
+              // Past the first bytes: those, with seq, have just been read
+              prefetch(pos, kPrefetchStep, kPrefetch);
+            }
             slot.init(std::forward<Args>(args)...);
             return NodeRef(slot, 2 * pos + 1, pos);
           }
@@ -360,6 +368,26 @@ namespace soralog {
     }
 
     /**
+     * @brief Requests bytes of the slot of a position for writing.
+     *
+     * A hint to the cache, with no effect on the buffer: the lines of the
+     * bytes are fetched for writing while the thread goes on, instead of one
+     * by one at the first write into each. Bytes past the slot are left out.
+     *
+     * @param pos Any position.
+     * @param from Offset of the first byte in the slot.
+     * @param to Offset past the last byte.
+     */
+    void prefetch(size_t pos, size_t from, size_t to) const noexcept {
+      const std::byte *data = slot(pos % capacity_);
+      to = std::min(to, element_size_);
+      for (auto offset = from; offset < to; offset += kPrefetchStep) {
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+        prefetchForWrite(data + offset);
+      }
+    }
+
+    /**
      * @brief Checks whether the element of a position is published.
      * @param pos Position from head() to head() + capacity().
      * @return True if the element can be read by at().
@@ -394,6 +422,23 @@ namespace soralog {
     static constexpr size_t kCacheLine = detail::kCacheLine;
     static constexpr size_t kSlotAlignment =
         std::max(kCacheLine, alignof(Node));
+    /// Distance between the addresses requested by prefetch(): the shortest
+    /// cache line of the processors, so that no line is skipped
+    static constexpr size_t kPrefetchStep = 64;
+
+    /// Requests the cache line of an address for writing.
+    static void prefetchForWrite(const std::byte *address) noexcept {
+#if defined(__x86_64__) and (defined(__GNUC__) or defined(__clang__))
+      // PREFETCHW whatever the target of the build: processors without it
+      // run it as a no-op in 64-bit mode, while __builtin_prefetch() of
+      // such a target requests the line for reading
+      asm volatile("prefetchw %0" : : "m"(*address));
+#elif defined(__GNUC__) or defined(__clang__)
+      __builtin_prefetch(address, 1, 3);
+#else
+      (void)address;
+#endif
+    }
 
     struct Deleter {
       void operator()(std::byte *ptr) const noexcept {

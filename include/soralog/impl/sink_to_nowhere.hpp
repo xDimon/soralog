@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include <atomic>
+
 #include <soralog/sink.hpp>
 
 namespace soralog {
@@ -58,6 +60,10 @@ namespace soralog {
      * @brief Discards queued events; there is nothing to rotate.
      */
     void rotate() noexcept override;
+
+   private:
+    /// Set while a thread discards events: one thread at a time takes them
+    std::atomic_flag draining_{};
   };
 
 }  // namespace soralog

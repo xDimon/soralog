@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <cstring>
 #include <string_view>
 
@@ -170,6 +171,53 @@ namespace soralog {
     std::string_view message() const noexcept {
       return {message_data_, message_size_};
     }
+
+    /**
+     * @struct Order
+     * @brief Order of the events of different threads in an event queue: by
+     * the ticks of TickClock, taken in the same way by all threads, so the
+     * order of the ticks is the order of the times written. See PerThreadRings.
+     */
+    struct Order {
+      /// Key of an event.
+      static int64_t key(const Event &event) noexcept {
+        return static_cast<int64_t>(event.ticks_);
+      }
+
+      /// Key of an event created now.
+      static int64_t now() noexcept {
+        return static_cast<int64_t>(TickClock::ticks());
+      }
+
+      /// Difference of keys spanning the given time.
+      static int64_t span(std::chrono::microseconds time) noexcept {
+        return static_cast<int64_t>(static_cast<double>(time.count()) * 1e3
+                                    / nsPerTick());
+      }
+
+      /// Time spanned by the given difference of keys.
+      static std::chrono::nanoseconds time(int64_t span) noexcept {
+        return std::chrono::nanoseconds(
+            static_cast<int64_t>(static_cast<double>(span) * nsPerTick()));
+      }
+
+     private:
+      /// Nanoseconds per tick, as TickClock translates ticks into time
+      static double nsPerTick() noexcept {
+        static const double rate = [] {
+          constexpr TickClock::Ticks kSpan = TickClock::Ticks{1} << 30;
+          const auto from = TickClock::ticks();
+          const auto spanned = TickClock::toTimePoint(from + kSpan)
+                             - TickClock::toTimePoint(from);
+          return static_cast<double>(
+                     std::chrono::duration_cast<std::chrono::nanoseconds>(
+                         spanned)
+                         .count())
+               / static_cast<double>(kSpan);
+        }();
+        return rate;
+      }
+    };
 
    private:
     TickClock::Ticks ticks_;            ///< Event timestamp, TickClock ticks.

@@ -7,6 +7,16 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
+#include <iostream>
+#include <mutex>
+#include <set>
+#include <streambuf>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+
 #include "soralog/impl/sink_to_console.hpp"
 
 #if __cplusplus >= 202002L
@@ -201,4 +211,159 @@ TEST_F(SinkToConsoleTest, MultithreadLogging) {
   for (auto &t : threads) {
     t.join();
   }
+}
+namespace {
+
+  /// Stream buffer remembering which tagged lines ("W<n>") have been written
+  /// to it and which of them have been pushed out by a flush of the stream.
+  class FlushTrackingBuffer : public std::streambuf {
+   public:
+    /// Where a tagged line is.
+    enum class State : uint8_t { kNotWritten, kWritten, kFlushed };
+
+    /// Tells where the line is, and forgets it if it is flushed.
+    State take(const std::string &tag) {
+      std::scoped_lock lock(mutex_);
+      if (written_.count(tag) != 0) {
+        return State::kWritten;
+      }
+      return flushed_.erase(tag) != 0 ? State::kFlushed : State::kNotWritten;
+    }
+
+   protected:
+    std::streamsize xsputn(const char *data, std::streamsize size) override {
+      std::scoped_lock lock(mutex_);
+      const std::string_view chunk(data, static_cast<size_t>(size));
+      for (auto from = chunk.find("W<"); from != std::string_view::npos;
+           from = chunk.find("W<", from)) {
+        const auto to = chunk.find('>', from);
+        written_.emplace(chunk.substr(from, to - from + 1));
+        from = to;
+      }
+      return size;
+    }
+
+    int_type overflow(int_type ch) override {
+      return ch;
+    }
+
+    int sync() override {
+      std::scoped_lock lock(mutex_);
+      flushed_.merge(written_);
+      return 0;
+    }
+
+   private:
+    std::mutex mutex_;
+    std::set<std::string> written_;
+    std::set<std::string> flushed_;
+  };
+
+  /// Argument whose formatting waits until it is let go: the thread logging
+  /// it stays between claiming a slot and publishing it
+  struct Gate {
+    std::atomic_bool *entered;
+    std::atomic_bool *open;
+  };
+
+}  // namespace
+
+template <>
+struct fmt::formatter<Gate> : fmt::formatter<std::string_view> {
+  auto format(const Gate &gate, fmt::format_context &ctx) const {
+    gate.entered->store(true);
+    while (not gate.open->load()) {
+      std::this_thread::sleep_for(1ms);
+    }
+    return fmt::formatter<std::string_view>::format("gate", ctx);
+  }
+};
+
+/**
+ * @test FlushPushesStreamOut
+ * @brief Tests that flush() pushes the line of its caller out of the stream.
+ *
+ * @given A console sink writing into a buffered stream; a thread stuck while
+ *        its event is being built, so the worker holds fresh events back;
+ *        another thread logging meanwhile.
+ * @when A thread logs a line and calls flush(), again and again.
+ * @then Every time flush() returns, the line is written and the stream is
+ *       flushed after it.
+ * @note The worker taking the request of flush() is a matter of chance:
+ *       a thread sanitizer slows the threads down and makes it frequent.
+ */
+TEST_F(SinkToConsoleTest, FlushPushesStreamOut) {
+#if not SORALOG_RING_PER_THREAD
+  GTEST_SKIP() << "Events are held back for the order with a ring per thread";
+#endif
+  FlushTrackingBuffer buffer;
+  auto *const stdout_buffer = std::cout.rdbuf(&buffer);
+  size_t rounds = 0;
+  size_t not_flushed = 0;
+  size_t not_written = 0;
+  {
+    auto sink = std::make_shared<SinkToConsole>("console",
+                                                Level::TRACE,
+                                                SinkToConsole::Stream::STDOUT,
+                                                false,
+                                                Sink::ThreadInfoType::NONE,
+                                                1024,   // Capacity of a ring
+                                                64,     // Max message length
+                                                16384,  // Buffer size: 16 KB
+                                                1000);  // Latency: 1 s
+    Sink &base = *sink;
+    // The deadline is ahead after the first flush: the worker holds back
+    sink->push("logger", Level::DEBUG, "first");
+    sink->flush();
+
+    std::atomic_bool entered = false;
+    std::atomic_bool open = false;
+    std::thread stuck([&] {
+      sink->push("logger", Level::DEBUG, "{}", Gate{&entered, &open});
+    });
+    while (not entered.load()) {
+      std::this_thread::sleep_for(1ms);
+    }
+
+    // Keeps the worker waking up to write events held back
+    std::atomic_bool stop = false;
+    std::thread other([&] {
+      for (size_t n = 0; not stop.load(); ++n) {
+        sink->push("logger", Level::DEBUG, "other {}", n);
+        if (n % 64 == 0) {
+          base.async_flush();
+        }
+        const auto until = std::chrono::steady_clock::now() + 3us;
+        while (std::chrono::steady_clock::now() < until) {
+        }
+      }
+    });
+
+    const auto end = std::chrono::steady_clock::now() + 1s;
+    for (; std::chrono::steady_clock::now() < end; ++rounds) {
+      const auto tag = "W<" + std::to_string(rounds) + ">";
+      sink->push("logger", Level::DEBUG, "{}", tag);
+      sink->flush();
+      switch (buffer.take(tag)) {
+        case FlushTrackingBuffer::State::kNotWritten:
+          ++not_written;
+          break;
+        case FlushTrackingBuffer::State::kWritten:
+          ++not_flushed;
+          break;
+        case FlushTrackingBuffer::State::kFlushed:
+          break;
+      }
+    }
+
+    stop.store(true);
+    other.join();
+    open.store(true);
+    stuck.join();
+  }
+  // Checked with the output restored: failures are printed there
+  std::cout.rdbuf(stdout_buffer);
+  EXPECT_GT(rounds, 0u);
+  EXPECT_EQ(not_written, 0u) << "of " << rounds;
+  EXPECT_EQ(not_flushed, 0u) << "of " << rounds;
 }
