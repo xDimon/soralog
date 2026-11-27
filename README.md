@@ -16,7 +16,8 @@ Soralog is a high-performance, flexible logging library designed for C++ applica
 ## Features
 
 - Multiple log sinks: console, file, syslog, Windows Event Log, and more.
-- Efficient circular buffer for log messages, without locks.
+- Event queue without locks on the path of a logging call; on 64-bit ARM
+  every thread logging into a sink gets a ring of its own.
 - Thread-safe logging with minimal overhead.
 - Hierarchical logging groups with inheritance.
 - Configurable log levels and thread info (name or id) in the lines.
@@ -48,9 +49,12 @@ Apple M4 Max):
   with 1–10 ms lines reach the file within ~1.6–15 ms, and the calls cost
   the same ([how settings affect
   performance](docs/benchmark/soralog-settings.md)).
-- **Bounded memory.** The event queue is allocated once (2.25 MiB by
-  default) and never grows. When it is full, writers wait for room, so no
-  event is lost.
+- **Bounded memory.** The event queue of a file sink takes 2.25 MiB by
+  default, allocated with the sink. On 64-bit ARM that is one ring for each
+  thread logging into the sink: a ring is added when a new thread logs into
+  it for the first time, up to 16 rings (36 MiB), and later threads share
+  them. Elsewhere the queue is one ring and never grows. When a ring is
+  full, the writer waits for room, so no event is lost.
 
 ### Convenience
 
@@ -145,6 +149,13 @@ Soralog uses CMake as its build system and supports different configurations thr
 - `BUILD_BENCHMARKS` (default: `OFF`) – Build the benchmark of the event buffer and sinks.
 - `BUILD_BENCHMARK_COMPARE` (default: `OFF`) – Build the comparison with other loggers (spdlog, quill); needs vcpkg, implies `BUILD_BENCHMARKS`.
 - `ASAN`, `LSAN`, `MSAN`, `TSAN`, `UBSAN` (default: `OFF`) – Enable sanitizers.
+
+The preprocessor macro `SORALOG_RING_PER_THREAD` (default: `1` on 64-bit ARM,
+`0` elsewhere) selects the event queue of the sinks: a ring per thread
+logging into a sink, or one ring shared by all of them. It is not a CMake
+option, and it changes the layout of `Sink`: the library and every program
+that includes its headers must be built with the same value, for example
+`-DCMAKE_CXX_FLAGS=-DSORALOG_RING_PER_THREAD=0` for both.
 
 ### Supported Package Managers
 
@@ -266,13 +277,19 @@ groups:
 | `name`           | string  | Yes      | N/A        | Unique identifier of the sink                                                                               |
 | `type`           | string  | Yes      | N/A        | Sink type (`console`, `file`, `syslog`, `eventlog`, `multisink`)                                            |
 | `thread`         | string  | No       | `none`     | Thread info mode (`name`, `id`, `none`)                                                                     |
-| `capacity`       | int     | No       | `64` / `2048`           | Number of buffered events (console / file, syslog and eventlog)                                |
+| `capacity`       | int     | No       | `64` / `2048`           | Number of events a ring of the event queue holds (console / file, syslog and eventlog); on 64-bit ARM every thread logging into the sink has a ring of its own, up to 16 |
 | `max_message_length` | int | No       | `1024`                  | Max length of a log message in bytes, at least 64                                              |
-| `buffer`         | int     | No       | `131072` / `4194304`    | Size of the write buffer in bytes (console / file, syslog and eventlog)                        |
+| `buffer`         | int     | No       | `131072` / `4194304`    | Size of the write buffer in bytes (console / file, syslog and eventlog); the file sink splits it in two halves, see below |
 | `latency`        | int     | No       | `200` / `1000`          | Max delay in milliseconds before flushing (console / file, syslog and eventlog). `0` means synchronous flush on every log event (higher overhead). |
 | `level`          | string  | No       | `trace`    | Minimum log level (`trace`, `debug`, `verbose`, `info`, `warn`, `error`, `critical`)                         |
 
-Events are written out by a worker thread about every `latency` milliseconds, and earlier when the event buffer is 80% full. With small values the real period is longer than the setting: about 1.25× at 10 ms and 1.5× at 1 ms. With `latency: 0` every log call writes its event out before returning.
+Events are written out by a worker thread. It wakes up for one of three reasons, whichever comes first:
+
+- `latency` milliseconds have passed since the previous write. With small values the real period is longer than the setting: about 1.25× at 10 ms and 1.5× at 1 ms;
+- the queue holds about 80% of `capacity` events. With a ring per thread this is estimated as the fill of the ring of the logging thread times the number of rings, so it is 80% of one ring, not of all of them;
+- events keep coming fast: the file sink, while they come at 200,000 a second or more, and the console sink, while new ones arrive during a write, let them gather for about 100 µs and write them in larger pieces.
+
+With `latency: 0` every log call writes its event out before returning.
 
 #### Console Sink (`type: console`)
 
@@ -290,6 +307,13 @@ if the console doesn't support it, the output goes without colors.
 |------------|--------|----------|---------|---------------------------------------------------|
 | `path`     | string | Yes      | N/A     | Path to the log file, UTF-8                       |
 | `at_fault` | string | No       | `wait`  | Action on failure (`terminate`, `wait`, `ignore`) |
+
+With a nonzero `latency` the file is written by a thread of its own, named
+`log:io:<sink name>`: the worker formats events into one half of `buffer`
+while that thread writes the other half out, so a slow write does not stop
+the queue from being drained. One write call writes at most one half. Each
+half holds at least one line with a message of `max_message_length`, so with
+a small `buffer` the two halves together may take more than `buffer`.
 
 #### Syslog Sink (`type: syslog`)
 
@@ -326,6 +350,17 @@ message of that event ID is `%1`.
 | `level`       | string | Yes (for root groups) | N/A     | Minimum log level (`trace`, `debug`, `verbose`, `info`, `warn`, `error`, `critical`) |
 | `is_fallback` | bool   | No                    | `false` | Marks this group as the default fallback                                             |
 | `children`    | array  | No                    | `[]`    | List of child groups                                                                 |
+
+## Writing a Sink
+
+A sink derives from `soralog::Sink` and implements `flush()`,
+`async_flush()`, `sync_flush()` and `rotate()`; it may override `drain()`,
+the last resort of a writer finding the queue full. Its consumer takes
+events with the protected `take_event(limit)`, one thread at a time, until
+the call returns nothing. An event taken is valid until the next call, not
+as long as the returned reference is kept: with a ring per thread the
+reference does not hold the slot, unlike in v0.4.1. The call that finds the
+limit exhausted frees the slots of the events taken.
 
 ## FATAL / CRITICAL Semantics
 

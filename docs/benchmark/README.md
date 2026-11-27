@@ -83,9 +83,9 @@ Settings of the file sink (`SinkToFile`):
 
 | Setting | Option | Effect |
 |---|---|---|
-| event queue capacity | `--capacity` | how many events can wait to be written; with `latency` it sets how often the worker wakes up |
-| message length limit | `--message-length` | longer messages are cut; each queue slot takes the limit plus 112 bytes, rounded up to 128 (1152 B for the default 1024), so the default queue takes 2.25 MiB |
-| write buffer | `--buffer-size` | lines are collected here and written to the file in one call |
+| event queue capacity | `--capacity` | how many events a ring of the queue holds (on 64-bit ARM a ring per writer thread, up to 16); with `latency` it sets how often the worker wakes up |
+| message length limit | `--message-length` | longer messages are cut; each queue slot takes the limit plus 112 bytes, rounded up to 128 (1152 B for the default 1024), so a ring of the default capacity takes 2.25 MiB |
+| write buffer | `--buffer-size` | lines are collected here and written to the file; with a nonzero latency it is split in two halves, the worker fills one while a writer thread writes the other out |
 | latency | `--latency` | the longest time an event may wait before being written; 0 makes every logging call write its event synchronously |
 
 Load:
@@ -97,13 +97,17 @@ Load:
 | burstiness | `--burst` events back to back per tick of each writer |
 | message size | `--message-size` |
 
-The worker of the file sink wakes up when the latency timer expires *or*
-when the queue is 80% full, whichever comes first. At a rate λ the queue
-fills to 80% in `0.8 × capacity / λ`, so under steady load what matters is
-the ratio `λ × latency / capacity`: when it is above 0.8 the latency setting
-no longer applies and delivery is bounded by the queue filling up. For
-example, with 2048 events and 100,000 events/s the worker wakes every ~16 ms
-regardless of a latency of 1000 ms.
+The worker of the file sink wakes up for the first of three reasons: the
+latency timer expires; the queue holds about 80% of `capacity` events (with
+a ring per thread, 80% of one ring, estimated from the ring of the writer
+thread times the number of rings); events come at 200,000 a second or more,
+and then it lets them gather for about 100 µs before each write. Below that
+rate the queue fills to 80% in `0.8 × capacity / λ`, so under steady load
+what matters is the ratio `λ × latency / capacity`: when it is above 0.8 the
+latency setting no longer applies and delivery is bounded by the queue
+filling up. For example, with 2048 events and 100,000 events/s the worker
+wakes every ~16 ms regardless of a latency of 1000 ms; from 200,000
+events/s on it writes about every 100 µs.
 
 The number of writers matters in two ways, and the suites look at both:
 at saturation (more writers contend for the queue: `saturation`) and at

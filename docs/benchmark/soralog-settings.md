@@ -14,6 +14,13 @@ time around the defaults. The full tables are in the
 this page explains them and draws the conclusions. The method and the
 meaning of the columns are in the [benchmark docs](README.md).
 
+The measurements below were taken on soralog 0.3.0, with one queue shared by
+all writers. Since then the queue has a ring per writer thread on 64-bit
+ARM, the file sink writes in a thread of its own with a nonzero latency, and
+the worker lets events gather for about 100 µs while they come at 200,000 a
+second or more. What wakes the worker now is described in
+[what the numbers depend on](README.md#what-the-numbers-depend-on).
+
 ## Measurements and assumptions — measured 2026-11-20
 
 - Apple M4 Max (12 performance + 4 efficiency cores), 48 GB, macOS 27.2,
