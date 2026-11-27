@@ -124,8 +124,9 @@ namespace soralog {
      * that a producer flushing does not drain the events of others endlessly;
      * otherwise up to the capacity, enough for the worker to batch writes,
      * and the events may be held back for the order.
-     * @return Outcome of the last flush: whether the limit has cut it short;
-     * how long events are held back.
+     * @return Outcome of the last flush: whether the limit has cut it short,
+     * if not the worker may let more events gather before the next one; how
+     * long events are held back.
      */
     FlushResult internal_flush(bool wait = false, bool bounded = true) noexcept;
 

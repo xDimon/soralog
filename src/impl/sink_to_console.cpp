@@ -45,6 +45,11 @@ namespace soralog {
     // Escape sequence to reset terminal text formatting to default.
     constexpr std::string_view reset_color = "\x1b[0m";
 
+    // How long the worker lets events gather in the queue while they keep
+    // coming: one write per this time instead of one per a few events. Far
+    // below the least nonzero latency, and never past its deadline
+    constexpr auto kBatchWait = std::chrono::microseconds(100);
+
     // Mapping log levels to corresponding terminal colors.
     constexpr std::array<fmt::color, static_cast<size_t>(Level::TRACE) + 1>
         level_to_color_map{
@@ -402,7 +407,7 @@ namespace soralog {
         // An event published while the flag was held may have been missed
         // both by flush_events() and by its own producer, which found the flag
         // set. The worker takes it, at once if the flush stopped at the limit,
-        // otherwise by the deadline; a bounded flush leaves it to the
+        // otherwise with the next batch; a bounded flush leaves it to the
         // producer, which flushes synchronously after queueing anyway
         std::atomic_thread_fence(std::memory_order_seq_cst);
       } while (not bounded and outcome.cut_short and events_.has_ready());
@@ -586,6 +591,13 @@ namespace soralog {
 
       wake_up = flush_deadline_.load(std::memory_order_acquire);
       const auto now = std::chrono::steady_clock::now();
+      // Events keep coming after a flush has taken all it could: let more
+      // of them gather in the queue instead of writing a few at a time. The
+      // wait is cut short by a request to flush or stop, and by a producer
+      // finding the queue filling up; flush() does not wait for the worker
+      if (not flushed.cut_short and events_.has_ready()) {
+        wake_up = std::min(wake_up, now + kBatchWait);
+      }
       // Events held back for the order may go out by then, whether or not
       // the producer they wait for has published
       if (flushed.hold_time != std::chrono::nanoseconds::zero()) {
