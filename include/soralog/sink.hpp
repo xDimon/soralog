@@ -199,10 +199,10 @@ namespace soralog {
           // Buffer full: get it drained and retry. async_flush() wakes the
           // worker or, without one, drains here unless another thread does;
           // after a short spin give way to the draining thread. The last
-          // resort is flush(): it waits for that thread and drains the rest
+          // resort is drain(): it waits for that thread and drains the rest
           // here, which matters when the worker itself logs
           if (attempt >= 1024) {
-            flush();
+            drain();
           } else {
             if (attempt >= 64) {
               std::this_thread::yield();
@@ -257,6 +257,15 @@ namespace soralog {
     virtual void rotate() noexcept = 0;
 
    protected:
+    /**
+     * @brief Takes the queued events out of the queue to make room in it;
+     * returns when those queued before the call are taken, written or not.
+     * By default, flush().
+     */
+    virtual void drain() noexcept {
+      flush();
+    }
+
     /**
      * @brief Takes the next event unless the limit is exhausted.
      *

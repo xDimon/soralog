@@ -10,8 +10,11 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <iostream>
 #include <thread>
+#include <utility>
 
 #include <soralog/internals.hpp>
 
@@ -34,6 +37,17 @@ namespace soralog {
     // Windows has no <sysexits.h>; the value of EX_IOERR from there
     constexpr int io_error_exit_code = 74;
 #endif
+
+    // How long the worker lets events gather in the queue while they keep
+    // coming: one write per this time instead of one per a few events. Far
+    // below the least nonzero latency, and never past its deadline
+    constexpr auto kBatchWait = std::chrono::microseconds(100);
+
+    // Events come fast enough for the worker to let them gather when they
+    // arrive at least once per this time on average, 200,000 a second.
+    // Slower, the worker sleeps until the queue fills up or the latency is
+    // due, as it writes a few at a time otherwise
+    constexpr auto kBatchEventGap = std::chrono::microseconds(5);
 
     /**
      * @brief Inserts a separator into the buffer.
@@ -162,19 +176,33 @@ namespace soralog {
              buffer_size.value_or(1u << 22),         // Default: 4 MB
              latency.value_or(1000),                 // Default: 1 sec
              at_fault.value_or(AtFaultReactionType::WAIT)),
-        path_(std::move(path)),
-        // At least one line: the next one is formatted only while this much
-        // room is left (sizeof(Event) covers the line prefix)
-        buff_(std::max(max_buffer_size_, sizeof(Event) + max_message_length_)) {
+        path_(std::move(path)) {
+    // A buffer holds one line at least: the next line is formatted only
+    // while this much room is left (sizeof(Event) covers the line prefix)
+    const auto line = sizeof(Event) + max_message_length_;
     // Open the log file in append mode
     if (auto error = out_.open(path_)) {
       // If the file cannot be opened, print an error message to stderr
       std::cerr << "Can't open log file '" << path_ << "': " << error.message()
                 << '\n';
+      buff_.resize(std::max(max_buffer_size_, line));
     } else if (latency_ != std::chrono::milliseconds::zero()) {
-      // If the sink operates with a delay (latency),
-      // start the background worker thread
-      sink_worker_ = std::make_unique<std::thread>([this] { run(); });
+      // If the sink operates with a delay (latency), start the background
+      // worker thread and the thread writing what it formats. The buffer is
+      // split between them
+      const auto half = std::max(max_buffer_size_ / 2, line);
+      buff_.resize(half);
+      spare_.resize(half);
+      io_thread_ = std::make_unique<std::thread>([this] { write_loop(); });
+      try {
+        sink_worker_ = std::make_unique<std::thread>([this] { run(); });
+      } catch (...) {
+        // No destructor runs for a sink not constructed: stop the writer here
+        stop_writer();
+        throw;
+      }
+    } else {
+      buff_.resize(std::max(max_buffer_size_, line));
     }
   }
 
@@ -192,6 +220,9 @@ namespace soralog {
         sink_worker_->join();
         sink_worker_.reset();
       }
+      // The worker has handed everything over: the writer writes it out and
+      // stops
+      stop_writer();
     } else {
       // If there's no latency-based flushing,
       // perform an immediate flush on destruction
@@ -225,11 +256,15 @@ namespace soralog {
     internal_flush(true);
   }
 
-  SinkToFile::FlushResult SinkToFile::internal_flush(bool wait,
-                                                     bool bounded) noexcept {
+  void SinkToFile::drain() noexcept {
+    internal_flush(true, true, false);
+  }
+
+  SinkToFile::FlushResult SinkToFile::internal_flush(
+      bool wait, bool bounded, bool until_written) noexcept {
     FlushResult outcome;
     // Runs a flush; called with flush_in_progress_ set
-    auto flush_once = [this, bounded, &outcome] {
+    auto flush_once = [this, bounded, until_written, &outcome] {
       const auto number =
           flushes_started_.fetch_add(1, std::memory_order_relaxed) + 1;
       // Pairs with the fence in the waiting branch: either the waiter sees
@@ -238,20 +273,28 @@ namespace soralog {
       // Take the request to flush before counting the events: the requester
       // has queued its events before, so they are counted
       need_to_flush_.exchange(false, std::memory_order_acq_rel);
+      const bool finalize = need_to_finalize_.load(std::memory_order_acquire);
       // Only the worker holds events back for the order, and not when all of
       // them must go out: on stop, before reopening the file, by the deadline
       events_.hold_back(
-          not bounded and not need_to_finalize_.load(std::memory_order_acquire)
+          not bounded and not finalize
           and not need_to_rotate_.load(std::memory_order_acquire)
           and std::chrono::steady_clock::now()
                   < flush_deadline_.load(std::memory_order_acquire));
+      // What is formatted while the writer is busy may be kept for later,
+      // unless the sink stops or the caller waits for it to be written
       const auto result =
-          flush_events(bounded ? events_.size() : events_.capacity());
+          flush_events(bounded ? events_.size() : events_.capacity(),
+                       (bounded and until_written) or finalize);
       outcome.cut_short = result.cut_short;
       outcome.hold_time = events_.hold_time();
-      // A flush holding events back has not written all the events queued
-      // before it: whoever waits for it waits on and flushes itself
-      if (outcome.hold_time == std::chrono::nanoseconds::zero()) {
+      outcome.kept = result.kept;
+      outcome.taken += result.taken;
+      // A flush holding events back or keeping formatted data has not handed
+      // over all the events queued before it: whoever waits for it waits on
+      // and flushes itself
+      if (outcome.hold_time == std::chrono::nanoseconds::zero()
+          and not outcome.kept) {
         flushes_done_.store(number, std::memory_order_release);
       }
       return result.reopened;
@@ -268,14 +311,22 @@ namespace soralog {
            flush_in_progress_.test_and_set(std::memory_order_acquire);
            ++attempt) {
         if (flushes_done_.load(std::memory_order_acquire) > started) {
-          return outcome;  // Done by another thread
+          // Done by another thread: what it has handed over may still be
+          // being written
+          if (until_written) {
+            wait_written(handed_count());
+          }
+          return outcome;
         }
         if (attempt >= 64) {
           std::this_thread::yield();
         }
       }
       reopened = flush_once();
+      const auto handed = until_written ? handed_count() : 0;
       flush_in_progress_.clear(std::memory_order_release);
+      // The worker goes on formatting while this thread waits for the writer
+      wait_written(handed);
     } else {
       // NOLINTNEXTLINE(cppcoreguidelines-avoid-do-while)
       do {
@@ -290,7 +341,7 @@ namespace soralog {
         // An event published while the flag was held may have been missed
         // both by flush_events() and by its own producer, which found the flag
         // set. The worker takes it, at once if the flush stopped at the limit,
-        // otherwise by the deadline; a bounded flush leaves it to the
+        // otherwise with the next batch; a bounded flush leaves it to the
         // producer, which flushes synchronously after queueing anyway
         std::atomic_thread_fence(std::memory_order_seq_cst);
       } while (not bounded and outcome.cut_short and events_.has_ready());
@@ -303,14 +354,17 @@ namespace soralog {
     return outcome;
   }
 
-  SinkToFile::FlushResult SinkToFile::flush_events(size_t limit) noexcept {
+  SinkToFile::FlushResult SinkToFile::flush_events(size_t limit,
+                                                   bool complete) noexcept {
     FlushResult outcome;
     // Pointer to the begin of the buffer
-    auto *const begin = buff_.data();
+    auto *begin = buff_.data();
     // Pointer to the end of the buffer
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-    auto *const end = buff_.data() + buff_.size();
-    auto *ptr = begin;
+    auto *end = buff_.data() + buff_.size();
+    // Data kept from the flush before goes first
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+    auto *ptr = begin + buffered_;
 
     // The second of the previous event and its formatted date are kept
     // between calls: they change once a second, and the worker calls this
@@ -389,91 +443,59 @@ namespace soralog {
         *ptr++ = '\n';
 
         appended = true;
+        ++outcome.taken;
       }
 
-      // Write the buffer out when the next event might not fit into it
-      // (sizeof(Event) covers the line prefix, the message is added on top),
-      // when nothing more is to take, or when the latency deadline has passed
-      if (static_cast<size_t>(end - ptr) < sizeof(Event) + max_message_length_
-          or not appended
+      // Hand the buffer over for writing when the next event might not fit
+      // into it (sizeof(Event) covers the line prefix, the message is added
+      // on top), when nothing more is to take, or when the latency deadline
+      // has passed
+      const bool full =
+          static_cast<size_t>(end - ptr) < sizeof(Event) + max_message_length_;
+      if (full or not appended
           or (++unchecked % kDeadlineCheckInterval == 0
               and std::chrono::steady_clock::now()
                       >= flush_deadline_.load(std::memory_order_acquire))) {
-        std::chrono::seconds attempt_delay{1};
-        auto *data_begin = begin;
-        auto *data_end = ptr;
-
         // Move the deadline even if there is nothing to write, otherwise
         // the idle worker would wake up immediately again and again
         flush_deadline_.store(std::chrono::steady_clock::now() + latency_,
                               std::memory_order_release);
 
-        while (data_end > data_begin) {  // Retry writing to log file on failure
-          const auto result = out_.write({data_begin, data_end});
-          // What is written is not written again
-          std::advance(data_begin, result.written);
-
-          if (result.error) {  // Handle I/O failures
-            // Out of disk space may pass; any other error may be cured by
-            // reopening the file
-            const bool no_space = result.error == std::errc::no_space_on_device;
-            std::cerr << "Can't write log file '" << path_
-                      << "': " << result.error.message() << '\n';
-            std::cerr.flush();
-
-            switch (at_fault_) {
-              case AtFaultReactionType::TERMINATE: {
-                constexpr std::string_view fatal =
-                    "Fatal: can't write log file, terminating\n";
-                out_.write(fatal);
-                out_.close();
-                exit(io_error_exit_code);
-              }
-
-              case AtFaultReactionType::WAIT:
-                std::this_thread::sleep_for(attempt_delay);
-                attempt_delay =
-                    std::min(attempt_delay * 2, std::chrono::seconds(60));
-                if (not no_space) {
-                  while (true) {  // Try reopening the log file
-                    auto error = out_.open(path_);
-                    if (not error) {
-                      break;  // Leave loop of trying to reopen a log-file
-                    }
-                    std::cerr << "Can't re-open log file '" << path_
-                              << "': " << error.message() << ". Waiting for "
-                              << attempt_delay.count() << " seconds...\n";
-                    std::cerr.flush();
-                    std::this_thread::sleep_for(attempt_delay);
-                    attempt_delay =
-                        std::min(attempt_delay * 2, std::chrono::seconds(60));
-                  }
-                }
-                continue;
-
-              case AtFaultReactionType::IGNORE:
-                break;  // Ignore the failure
-            }
-          }
-          break;  // Leave loop of trying to write into log-file
+        buffered_ = static_cast<size_t>(ptr - begin);
+        // A full buffer goes at once, after the writer finishes the one
+        // before; otherwise the data waits in the buffer while the writer is
+        // busy, unless the flush must hand everything over
+        if (buffered_ != 0 and hand_over(full or (complete and not appended))) {
+          // Fill the other half next
+          begin = buff_.data();
+          // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+          end = buff_.data() + buff_.size();
+          ptr = begin;
         }
-        ptr = begin;  // Buffer is written out, start filling it anew
       }
 
       if (appended) {
         continue;  // Take the next event
       }
 
-      // Nothing more to take, unless the limit is exhausted; the data is in
-      // the file already, out_ has no buffer
+      // Nothing more to take, unless the limit is exhausted; the data handed
+      // over is in the file already or is being written, out_ has no buffer
       outcome.cut_short = limit == 0;
       break;
     }
+    outcome.kept = buffered_ != 0;
 
     // Handle log file rotation if needed
     bool true_v = true;
     if (need_to_rotate_.compare_exchange_weak(
             true_v, false, std::memory_order_acq_rel)) {
+      // What is formatted before goes to the file open before: hand it over
+      // and wait for the writer to finish, then the file is not in use
+      if (buffered_ != 0) {
+        hand_over(true);
+      }
+      wait_written(handed_count());
+      outcome.kept = false;
       // The file open before stays open if the new one can't be open
       const bool was_open = out_.is_open();
       if (auto error = out_.open(path_)) {
@@ -485,6 +507,148 @@ namespace soralog {
       outcome.reopened = true;
     }
     return outcome;
+  }
+
+  bool SinkToFile::hand_over(bool wait) noexcept {
+    const std::span<const char> data(buff_.data(), buffered_);
+    if (not io_thread_) {
+      write_out(data);
+      buffered_ = 0;
+      return true;
+    }
+    {
+      std::unique_lock lock(write_mutex_);
+      if (written_ != handed_) {
+        if (not wait) {
+          // The writer is busy with the other half: it wakes the worker when
+          // done, and the worker hands the data over then
+          wake_worker_ = true;
+          return false;
+        }
+        written_cv_.wait(lock, [this] { return written_ == handed_; });
+      }
+      job_ = data;
+      ++handed_;
+    }
+    write_cv_.notify_one();
+    // The writer has finished the other half: it is free to be filled
+    std::swap(buff_, spare_);
+    buffered_ = 0;
+    return true;
+  }
+
+  void SinkToFile::stop_writer() noexcept {
+    if (not io_thread_ or not io_thread_->joinable()) {
+      return;
+    }
+    {
+      std::scoped_lock lock(write_mutex_);
+      stop_writer_ = true;
+    }
+    write_cv_.notify_one();
+    io_thread_->join();
+    io_thread_.reset();
+  }
+
+  size_t SinkToFile::handed_count() noexcept {
+    if (not io_thread_) {
+      return 0;
+    }
+    std::scoped_lock lock(write_mutex_);
+    return handed_;
+  }
+
+  void SinkToFile::wait_written(size_t count) noexcept {
+    if (not io_thread_) {
+      return;  // Written in the calling thread
+    }
+    std::unique_lock lock(write_mutex_);
+    written_cv_.wait(lock, [this, count] { return written_ >= count; });
+  }
+
+  void SinkToFile::write_loop() {
+    // The prefix is that of the worker: both threads are the background
+    util::setThreadName("log:io:" + name_);
+
+    std::unique_lock lock(write_mutex_);
+    while (true) {
+      write_cv_.wait(lock,
+                     [this] { return written_ != handed_ or stop_writer_; });
+      if (written_ == handed_) {
+        return;  // Stopped, and all handed over is written
+      }
+      const auto data = job_;
+      lock.unlock();
+
+      write_out(data);
+
+      lock.lock();
+      ++written_;
+      const bool wake = std::exchange(wake_worker_, false);
+      lock.unlock();
+      written_cv_.notify_all();
+      if (wake) {
+        async_flush();
+      }
+      lock.lock();
+    }
+  }
+
+  void SinkToFile::write_out(std::span<const char> data) noexcept {
+    std::chrono::seconds attempt_delay{1};
+    while (not data.empty()) {  // Retry writing to log file on failure
+      const auto result = out_.write(data);
+      // What is written is not written again
+      data = data.subspan(result.written);
+
+      if (result.error) {  // Handle I/O failures
+        // Out of disk space may pass; any other error may be cured by
+        // reopening the file
+        const bool no_space = result.error == std::errc::no_space_on_device;
+        std::cerr << "Can't write log file '" << path_
+                  << "': " << result.error.message() << '\n';
+        std::cerr.flush();
+
+        switch (at_fault_) {
+          case AtFaultReactionType::TERMINATE: {
+            constexpr std::string_view fatal =
+                "Fatal: can't write log file, terminating\n";
+            out_.write(fatal);
+            out_.close();
+            // End the process at once, without destructors of static
+            // objects: run in this thread, they may destroy the sink and so
+            // wait for this very thread, or for those waiting for it
+            std::fflush(nullptr);
+            std::_Exit(io_error_exit_code);
+          }
+
+          case AtFaultReactionType::WAIT:
+            std::this_thread::sleep_for(attempt_delay);
+            attempt_delay =
+                std::min(attempt_delay * 2, std::chrono::seconds(60));
+            if (not no_space) {
+              while (true) {  // Try reopening the log file
+                auto error = out_.open(path_);
+                if (not error) {
+                  break;  // Leave loop of trying to reopen a log-file
+                }
+                std::cerr << "Can't re-open log file '" << path_
+                          << "': " << error.message() << ". Waiting for "
+                          << attempt_delay.count() << " seconds...\n";
+                std::cerr.flush();
+                std::this_thread::sleep_for(attempt_delay);
+                attempt_delay =
+                    std::min(attempt_delay * 2, std::chrono::seconds(60));
+              }
+            }
+            continue;
+
+          case AtFaultReactionType::IGNORE:
+            break;  // Ignore the failure
+        }
+      }
+      break;  // Leave loop of trying to write into log-file
+    }
   }
 
   void SinkToFile::rotate() noexcept {
@@ -503,6 +667,7 @@ namespace soralog {
                           std::memory_order_relaxed);
 
     auto wake_up = flush_deadline_.load(std::memory_order_relaxed);
+    auto flush_end = std::chrono::steady_clock::now();
     while (true) {
       {
         std::unique_lock lock(mutex_);
@@ -516,15 +681,32 @@ namespace soralog {
       // Perform a flush of buffered log events
       const auto flushed = internal_flush(false, false);
 
-      // If finalization is requested and the event queue is empty,
-      // exit the loop
+      // If finalization is requested, the event queue is empty and all is
+      // handed over to the writer, exit the loop
       if (need_to_finalize_.load(std::memory_order_acquire)
-          && events_.size() == 0) {
+          && events_.size() == 0 && not flushed.kept) {
         return;
       }
 
       wake_up = flush_deadline_.load(std::memory_order_acquire);
       const auto now = std::chrono::steady_clock::now();
+      // Events keep coming after a flush has taken all it could: let more
+      // of them gather in the queue instead of writing a few at a time. The
+      // wait is cut short by a request to flush, rotate or stop, and by a
+      // producer finding the queue filling up; flush() does not wait for the
+      // worker.
+      // Coming is judged by the events taken since the previous flush ended:
+      // the flush ends a moment after the last event is taken, as the writer
+      // writes it out, so the events published since tell little
+      const auto since = now - flush_end;
+      flush_end = now;
+      if (not flushed.cut_short
+          and kBatchEventGap
+                      * static_cast<std::chrono::microseconds::rep>(
+                          flushed.taken)
+                  >= since) {
+        wake_up = std::min(wake_up, now + kBatchWait);
+      }
       // Events held back for the order may go out by then, whether or not
       // the producer they wait for has published
       if (flushed.hold_time != std::chrono::nanoseconds::zero()) {
