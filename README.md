@@ -70,9 +70,10 @@ Apple M4 Max):
   Windows Event Log, and multisinks fanning out to several of them. Each
   sink has its own level and buffering.
 - **Details that save time.** Lines can carry thread names or ids, and
-  messages use `fmt`-style formatting. A sink reacts to a failing disk as
-  configured: it waits, ignores or terminates the process. Trace and debug
-  calls can be compiled out entirely.
+  messages use `fmt`-style formatting; a macro checks a literal format
+  against its arguments when the code compiles. A sink reacts to a failing
+  disk as configured: it waits, ignores or terminates the process. Trace and
+  debug calls can be compiled out entirely.
 
 ### When to choose it
 
@@ -216,6 +217,17 @@ logger->info("Hello, {}!", "world");
 SL_INFO(logger, "Hello, {}!", "world");
 SL_WARN(logger, "Hello, {}!", "world");
 ```
+
+A format written as a string literal is checked against the arguments at
+compile time, as `fmt::format()` checks its format: a wrong placeholder, a
+missing argument or an unclosed brace fails the build. A format kept in a
+variable or built at run time is not checked: an error in it shows up in the
+logged line, `Format error: ...`, at the ERROR level. The logger methods do not
+check their format either. Define `SORALOG_NO_FORMAT_CHECK` to turn the check
+off, e.g. while moving code with such errors to a new version. The check needs
+`fmt` 8 or newer, where `fmt::format_string` appeared, and the types of the
+arguments need a `formatter` whose `parse()` is `constexpr`, as `fmt::format()`
+needs.
 
 On Windows `<windows.h>` defines macros `ERROR` and `IGNORE`. Soralog headers
 and macros work with either include order, but `Level::ERROR`,

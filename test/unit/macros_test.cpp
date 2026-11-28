@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <fmt/format.h>
+#include <coroutine>
 
 #include <soralog/macro.hpp>
 
@@ -303,6 +304,115 @@ TEST_F(MacrosTest, FatalIsOneStatement) {
   EXPECT_FALSE(other_branch);
   EXPECT_TRUE(logger_->last_level == Level::FATAL);
   EXPECT_TRUE(logger_->last_message == "Fatal: one statement");
+}
+
+/**
+ * @test CheckEvaluatesNothing
+ * @brief Tests that the compile-time format check evaluates neither the
+ * format nor the arguments.
+ *
+ * @given A logger instance, a format and arguments built by counting calls.
+ * @when Messages are logged with a literal and with a built format.
+ * @then The format and each argument are evaluated once per message.
+ */
+TEST_F(MacrosTest, CheckEvaluatesNothing) {
+  int formats = 0;
+  int args = 0;
+  auto format = [&] {
+    ++formats;
+    return std::string("built: {}");
+  };
+  auto arg = [&] { return ++args; };
+
+  SL_INFO(logger(), "literal: {}", arg());
+  EXPECT_EQ(args, 1);
+  EXPECT_TRUE(logger_->last_message == "literal: 1");
+
+  SL_INFO(logger(), format(), arg());
+  EXPECT_EQ(formats, 1);
+  EXPECT_EQ(args, 2);
+  EXPECT_TRUE(logger_->last_message == "built: 2");
+}
+
+/**
+ * @test UncheckedFormats
+ * @brief Tests that formats which are not literals compile unchecked.
+ *
+ * @given A logger instance and formats kept in arrays.
+ * @when Messages are logged with them.
+ * @then They compile and are formatted at run time, as before the check.
+ */
+TEST_F(MacrosTest, UncheckedFormats) {
+  // A const array has the type of a literal, but is not checked
+  static const char const_array[] = "const array: {}";
+  SL_INFO(logger(), const_array, 1);
+  EXPECT_TRUE(logger_->last_message == "const array: 1");
+
+  // An array that may change at run time
+  char buffer[] = "buffer: {}";
+  SL_INFO(logger(), buffer, 2);
+  EXPECT_TRUE(logger_->last_message == "buffer: 2");
+}
+
+/**
+ * @test ArgumentOfMacro
+ * @brief Tests that a logging macro can be an argument of another macro.
+ *
+ * @given A logger instance.
+ * @when A logging macro with arguments is the statement of EXPECT_NO_THROW.
+ * @then The code compiles: the expansion has no comma outside parentheses.
+ */
+TEST_F(MacrosTest, ArgumentOfMacro) {
+  EXPECT_NO_THROW(SL_INFO(logger(), "In a macro: {} and {}", 1, 2));
+  EXPECT_TRUE(logger_->last_message == "In a macro: 1 and 2");
+}
+
+namespace {
+  /// A coroutine that never suspends, enough for co_await in a statement
+  struct Task {
+    struct promise_type {
+      Task get_return_object() {
+        return {};
+      }
+      std::suspend_never initial_suspend() {
+        return {};
+      }
+      std::suspend_never final_suspend() noexcept {
+        return {};
+      }
+      void return_void() {}
+      void unhandled_exception() {}
+    };
+  };
+
+  /// Awaitable that is ready at once with a value
+  struct Ready {
+    int value;
+    bool await_ready() const {
+      return true;
+    }
+    void await_suspend(std::coroutine_handle<>) const {}
+    int await_resume() const {
+      return value;
+    }
+  };
+}  // namespace
+
+/**
+ * @test CoAwaitInArguments
+ * @brief Tests co_await in the arguments of the macros.
+ *
+ * @given A logger instance and a coroutine.
+ * @when The coroutine logs a value it awaits, with a literal format.
+ * @then The code compiles - the check of the format evaluates nothing - and
+ *       the value is logged.
+ */
+TEST_F(MacrosTest, CoAwaitInArguments) {
+  auto coroutine = [](std::shared_ptr<FakeLogger> logger) -> Task {
+    SL_INFO(logger, "awaited {}", co_await Ready{5});
+  };
+  coroutine(logger_);
+  EXPECT_TRUE(logger_->last_message == "awaited 5");
 }
 
 TEST_F(MacrosTest, CalculatedFormat) {

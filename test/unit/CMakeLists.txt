@@ -123,6 +123,41 @@ target_link_libraries(util_test
     sink
     )
 
+# A wrong format in a logging macro fails the build. Each case is built by
+# its own test and has to fail; all of them with the check turned off have
+# to build, so that the failures come from the check alone. The build of
+# the latter is a test as well, which the failing ones require: a build
+# that fails for another reason - the build directory, the generator -
+# fails it too, and the others are not run.
+set(format_check_cases MISSING_ARGUMENT WRONG_TYPE UNCLOSED_BRACE)
+add_library(format_check_unchecked OBJECT format_check_fail.cpp)
+target_link_libraries(format_check_unchecked fmt::fmt)
+target_compile_definitions(format_check_unchecked PRIVATE SORALOG_NO_FORMAT_CHECK)
+foreach (case IN LISTS format_check_cases)
+  target_compile_definitions(format_check_unchecked PRIVATE FORMAT_CHECK_CASE_${case})
+  string(TOLOWER ${case} case_name)
+  set(target format_check_fails_${case_name})
+  add_library(${target} OBJECT EXCLUDE_FROM_ALL format_check_fail.cpp)
+  target_link_libraries(${target} fmt::fmt)
+  target_compile_definitions(${target} PRIVATE FORMAT_CHECK_CASE_${case})
+  add_test(
+      NAME ${target}
+      COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target ${target} --config $<CONFIG>
+  )
+  # The tests build in the same build directory: one at a time
+  set_tests_properties(${target} PROPERTIES
+      WILL_FAIL TRUE
+      RESOURCE_LOCK build_directory
+      FIXTURES_REQUIRED format_check_builds)
+endforeach ()
+add_test(
+    NAME format_check_unchecked_builds
+    COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target format_check_unchecked --config $<CONFIG>
+)
+set_tests_properties(format_check_unchecked_builds PROPERTIES
+    RESOURCE_LOCK build_directory
+    FIXTURES_SETUP format_check_builds)
+
 addtest(windows_macros_test
     windows_macros_test.cpp
     )
