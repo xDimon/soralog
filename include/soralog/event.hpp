@@ -11,6 +11,8 @@
 #include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <limits>
+#include <optional>
 #include <string_view>
 
 #include <fmt/format.h>
@@ -19,6 +21,7 @@
 #include <soralog/internals.hpp>
 #include <soralog/level.hpp>
 #include <soralog/sink.hpp>
+#include <soralog/source_location.hpp>
 #include <soralog/tick_clock.hpp>
 #include <soralog/util.hpp>
 
@@ -70,6 +73,10 @@ namespace soralog {
      * @param name Logger name.
      * @param thread_info_type Specifies whether thread ID or name is stored.
      * @param level Severity level of the log event.
+     * @param location Place of the logging call, or nullptr if the call did
+     * not give it. The event keeps a copy of it, but not of the name of the
+     * file: that one must be in static storage, as __FILE__ and
+     * std::source_location::file_name() are.
      * @param format Format string for the log message.
      * @param max_message_length Maximum message length allowed.
      * @param args Arguments for formatting the log message.
@@ -79,10 +86,17 @@ namespace soralog {
     Event(std::string_view name,
           ThreadInfoType thread_info_type,
           Level level,
+          const SourceLocation *location,
           const Format &format,
           size_t max_message_length,
           const Args &...args)
         : ticks_(TickClock::ticks()), level_(level) {
+      if (location != nullptr) {
+        location_file_ = location->file.data();
+        location_file_size_ = static_cast<uint16_t>(std::min<size_t>(
+            location->file.size(), std::numeric_limits<uint16_t>::max()));
+        location_line_ = location->line;
+      }
       // Capture thread information based on the logging configuration
       switch (thread_info_type) {
         case ThreadInfoType::NAME:
@@ -165,6 +179,19 @@ namespace soralog {
     }
 
     /**
+     * @brief Gets the place of the logging call, if the call gave it.
+     * @return The place, or nothing: logger methods give none, the logging
+     * macros do.
+     */
+    std::optional<SourceLocation> location() const noexcept {
+      if (location_file_ == nullptr) {
+        return std::nullopt;
+      }
+      return SourceLocation{{location_file_, location_file_size_},
+                            location_line_};
+    }
+
+    /**
      * @brief Gets the formatted message of the event.
      * @return Log message.
      */
@@ -226,7 +253,12 @@ namespace soralog {
     size_t thread_name_size_ = 0;       ///< Thread name size.
     std::array<char, 32> name_;         ///< Logger name.
     size_t name_size_;                  ///< Logger name size.
-    Level level_ = Level::OFF;          ///< Log level of the event.
+    // Place of the call: the name of the file, in static storage, or nullptr,
+    // and the line; next to the level, in what would be its padding
+    const char *location_file_ = nullptr;  ///< Name of the file of the call.
+    uint32_t location_line_ = 0;           ///< Line of the call.
+    uint16_t location_file_size_ = 0;      ///< Length of the name of the file.
+    Level level_ = Level::OFF;             ///< Log level of the event.
 
     // Pointer to message storage inside the object
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,cppcoreguidelines-pro-bounds-pointer-arithmetic)

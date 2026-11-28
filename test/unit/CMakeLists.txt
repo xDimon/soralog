@@ -124,6 +124,14 @@ target_link_libraries(macros_test
     fmt::fmt
     )
 
+addtest(source_location_test
+    source_location_test.cpp
+    )
+target_link_libraries(source_location_test
+    libs4test
+    configurator_yaml
+    )
+
 addtest(util_test
     util_test.cpp
     )

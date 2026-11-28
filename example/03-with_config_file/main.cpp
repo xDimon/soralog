@@ -21,6 +21,7 @@
 #include <soralog/impl/configurator_from_yaml.hpp>
 #include <soralog/logger.hpp>
 #include <soralog/logging_system.hpp>
+#include <soralog/macro.hpp>
 
 int main() {
 
@@ -49,4 +50,9 @@ int main() {
 
   // Emit a log message routed according to the YAML-defined group and sink.
   logger->info("Hello, world!");
+
+  // A macro gives the place of the call, which the sink writes before the
+  // message ('source_location: true'); the line above, by a method, has
+  // none.
+  SL_INFO(logger, "Hello from {}!", "a macro");
 }

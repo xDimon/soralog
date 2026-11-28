@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <memory>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
@@ -90,6 +91,26 @@ namespace soralog::detail {
   }
 
   /**
+   * @brief Logs with the place of the call if the logger takes it, as
+   * soralog::Logger does, and without it otherwise: the macros work with any
+   * type that has level() and log(level, format, args...), reached by `->`.
+   */
+  template <typename Log, typename Format, typename... Args>
+  void log_at(std::false_type,
+              Log &&log,
+              const SourceLocation &location,
+              Level level,
+              const Format &format,
+              const Args &...args) {
+    using Target = std::remove_cvref_t<decltype(*std::to_address(log))>;
+    if constexpr (std::is_same_v<Target, Logger>) {
+      log->log(location, level, format, args...);
+    } else {
+      log->log(level, format, args...);
+    }
+  }
+
+  /**
    * @brief Logs a literal format of a plain logging macro: given twice, as
    * `fmt::format_string`, which checks it, and as the array, which goes on
    * as it is, its length known at compile time. A literal is evaluated twice
@@ -98,17 +119,19 @@ namespace soralog::detail {
   template <typename Log, size_t N, typename... Args>
   void log_literal(std::true_type,
                    Log &&log,
+                   const SourceLocation &location,
                    Level level,
                    fmt::format_string<const Args &...>,
                    const char (&format)[N],  // NOLINT(*-avoid-c-arrays)
                    const Args &...args) {
-    log->log(level, format, args...);
+    log_at(std::false_type{}, log, location, level, format, args...);
   }
 
   /// Not a literal: never called, the branch of the macro with it is
   /// discarded; it only has to compile
   template <typename Log, typename... Any>
-  void log_literal(std::false_type, Log &&, Level, const Any &...) {}
+  void log_literal(
+      std::false_type, Log &&, const SourceLocation &, Level, const Any &...) {}
 
 }  // namespace soralog::detail
 
@@ -122,22 +145,30 @@ namespace soralog::detail {
 // do-while instead of a statement expression ({...}), which MSVC doesn't have
 // NOLINTBEGIN(cppcoreguidelines-avoid-do-while)
 // clang-format off: it does not break the line before ##__VA_ARGS__
-#define _SL_LOG_IF_LEVEL(LOG, LVL, FMT, ...)                   \
-  do {                                                         \
-    auto &&_sl_log_log = (LOG);                                \
-    soralog::Level _sl_log_level = (LVL);                      \
-    if (_sl_log_log->level() >= _sl_log_level) {               \
-      if constexpr (_SL_IS_FORMAT_LITERAL(FMT)) {              \
-        soralog::detail::log_literal(_SL_FORMAT_KIND(FMT),     \
-                                     _sl_log_log,              \
-                                     _sl_log_level,            \
-                                     (FMT),                    \
-                                     (FMT),                    \
-                                     ##__VA_ARGS__);           \
-      } else {                                                 \
-        _sl_log_log->log(_sl_log_level, (FMT), ##__VA_ARGS__); \
-      }                                                        \
-    }                                                          \
+#define _SL_LOG_IF_LEVEL(LOG, LVL, FMT, ...)                     \
+  do {                                                           \
+    auto &&_sl_log_log = (LOG);                                  \
+    soralog::Level _sl_log_level = (LVL);                        \
+    if (_sl_log_log->level() >= _sl_log_level) {                 \
+      static constexpr auto _sl_log_location =                   \
+          soralog::detail::source_location(__FILE__, __LINE__); \
+      if constexpr (_SL_IS_FORMAT_LITERAL(FMT)) {                \
+        soralog::detail::log_literal(_SL_FORMAT_KIND(FMT),       \
+                                     _sl_log_log,                \
+                                     _sl_log_location,           \
+                                     _sl_log_level,              \
+                                     (FMT),                      \
+                                     (FMT),                      \
+                                     ##__VA_ARGS__);             \
+      } else {                                                   \
+        soralog::detail::log_at(std::false_type{},               \
+                                _sl_log_log,                     \
+                                _sl_log_location,                \
+                                _sl_log_level,                   \
+                                (FMT),                           \
+                                ##__VA_ARGS__);                  \
+      }                                                          \
+    }                                                            \
   } while (false)
 // clang-format on
 // NOLINTEND(cppcoreguidelines-avoid-do-while)
@@ -214,12 +245,6 @@ namespace soralog::detail {
   _SL_LOG((LOG), soralog::Level::FATAL, (FMT), ##__VA_ARGS__)
 
 namespace soralog::detail {
-
-  /// The name of a file, without the directories of the path to it.
-  constexpr std::string_view file_name(std::string_view path) {
-    auto slash = path.find_last_of("/\\");
-    return slash == std::string_view::npos ? path : path.substr(slash + 1);
-  }
 
   /// The message of a failed assertion: formatted with the line, as an
   /// argument of it, so that an error in a format built at run time is

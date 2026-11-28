@@ -47,6 +47,8 @@ namespace soralog {
      * @param latency Optional max time before automatic flush.
      * @param at_fault Optional reaction type in case of failure (not used
      * by this sink).
+     * @param with_source_location Whether to write the place of a logging
+     * call, as "file:line"; false by default.
      */
     SinkToSyslog(std::string name,
                  Level level,
@@ -56,7 +58,8 @@ namespace soralog {
                  std::optional<size_t> max_message_length = {},
                  std::optional<size_t> buffer_size = {},
                  std::optional<size_t> latency = {},
-                 std::optional<AtFaultReactionType> at_fault = {});
+                 std::optional<AtFaultReactionType> at_fault = {},
+                 bool with_source_location = false);
 
     /**
      * @brief Destroys the syslog sink, ensuring proper cleanup.

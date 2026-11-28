@@ -123,7 +123,8 @@ namespace soralog {
                                  std::optional<size_t> buffer_size,
                                  std::optional<size_t> latency,
                                  std::optional<AtFaultReactionType> at_fault,
-                                 std::optional<uint32_t> event_id)
+                                 std::optional<uint32_t> event_id,
+                                 bool with_source_location)
       : Sink(std::move(name),
              level,
              thread_info_type.value_or(ThreadInfoType::NONE),
@@ -131,7 +132,8 @@ namespace soralog {
              max_message_length.value_or(1u << 10),  // Default: 1024 bytes
              buffer_size.value_or(1u << 22),         // Default: 4 MB
              latency.value_or(1000),                 // Default: 1 second
-             at_fault.value_or(AtFaultReactionType::IGNORE)),
+             at_fault.value_or(AtFaultReactionType::IGNORE),
+             with_source_location),
         source_(std::move(source)),
         event_id_(event_id.value_or(0)),
         buff_(max_buffer_size_),
@@ -321,6 +323,11 @@ namespace soralog {
       put_separator(ptr);
       put_string(ptr, event.name());
       put_separator(ptr);
+
+      // Write place of the call
+      if (put_source(ptr, event)) {
+        put_separator(ptr);
+      }
       put_string(ptr, event.message());
 
       // UTF-16 units are never more than UTF-8 bytes: cutting the bytes keeps

@@ -516,6 +516,26 @@ TEST_F(MacrosTest, InTemplates) {
 }
 
 /**
+ * @test HandleWithArrow
+ * @brief Tests the macros with a logger handle that has only operator->.
+ *
+ * @given A handle to a logger with operator-> and no operator*.
+ * @when A line is logged through it.
+ * @then The code compiles and the line is logged.
+ */
+TEST_F(MacrosTest, HandleWithArrow) {
+  struct Handle {
+    FakeLogger *logger;
+    FakeLogger *operator->() const {
+      return logger;
+    }
+  };
+  Handle handle{logger_.get()};
+  SL_INFO(handle, "through a handle: {}", 1);
+  EXPECT_TRUE(logger_->last_message == "through a handle: 1");
+}
+
+/**
  * @test CoAwaitInArguments
  * @brief Tests co_await in the arguments of the macros.
  *

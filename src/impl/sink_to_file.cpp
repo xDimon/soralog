@@ -167,7 +167,8 @@ namespace soralog {
                          std::optional<size_t> max_message_length,
                          std::optional<size_t> buffer_size,
                          std::optional<size_t> latency,
-                         std::optional<AtFaultReactionType> at_fault)
+                         std::optional<AtFaultReactionType> at_fault,
+                         bool with_source_location)
       : Sink(std::move(name),
              level,
              thread_info_type.value_or(ThreadInfoType::NONE),
@@ -175,11 +176,13 @@ namespace soralog {
              max_message_length.value_or(1u << 10),  // Default: 1024 bytes
              buffer_size.value_or(1u << 22),         // Default: 4 MB
              latency.value_or(1000),                 // Default: 1 sec
-             at_fault.value_or(AtFaultReactionType::WAIT)),
+             at_fault.value_or(AtFaultReactionType::WAIT),
+             with_source_location),
         path_(std::move(path)) {
     // A buffer holds one line at least: the next line is formatted only
-    // while this much room is left (sizeof(Event) covers the line prefix)
-    const auto line = sizeof(Event) + max_message_length_;
+    // while this much room is left (sizeof(Event) covers the line prefix,
+    // the message and the place of the call are added on top)
+    const auto line = sizeof(Event) + max_message_length_ + kMaxSourceLength;
     // Open the log file in append mode
     if (auto error = out_.open(path_)) {
       // If the file cannot be opened, print an error message to stderr
@@ -437,6 +440,11 @@ namespace soralog {
         put_string(ptr, event.name());
         put_separator(ptr);
 
+        // Write place of the call
+        if (put_source(ptr, event)) {
+          put_separator(ptr);
+        }
+
         // Write log message
         put_string(ptr, event.message());
         // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
@@ -447,11 +455,11 @@ namespace soralog {
       }
 
       // Hand the buffer over for writing when the next event might not fit
-      // into it (sizeof(Event) covers the line prefix, the message is added
-      // on top), when nothing more is to take, or when the latency deadline
-      // has passed
-      const bool full =
-          static_cast<size_t>(end - ptr) < sizeof(Event) + max_message_length_;
+      // into it (sizeof(Event) covers the line prefix, the message and the
+      // place of the call are added on top), when nothing more is to take,
+      // or when the latency deadline has passed
+      const bool full = static_cast<size_t>(end - ptr)
+                      < sizeof(Event) + max_message_length_ + kMaxSourceLength;
       if (full or not appended
           or (++unchecked % kDeadlineCheckInterval == 0
               and std::chrono::steady_clock::now()

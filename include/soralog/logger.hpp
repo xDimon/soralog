@@ -12,6 +12,7 @@
 
 #include <soralog/level.hpp>
 #include <soralog/sink.hpp>
+#include <soralog/source_location.hpp>
 
 // <windows.h> defines macros ERROR and IGNORE, named like values used here:
 // hide them for this header and restore after, whatever the include order
@@ -118,11 +119,14 @@ namespace soralog {
      * @tparam Args Formatting argument types.
      *
      * @param level Requested log level for this message.
+     * @param location Place of the call, or nullptr; the name of its file
+     * must be in static storage, the rest is copied.
      * @param format Format string or message.
      * @param args Formatting arguments.
      */
     template <typename Format, typename... Args>
     void SORALOG_NO_SANITIZE_THREAD push(Level level,
+                                         const SourceLocation *location,
                                          const Format &format,
                                          const Args &...args) {
       // Check whether this event is allowed by the current logger level
@@ -130,7 +134,7 @@ namespace soralog {
         // Ignore disabled levels explicitly
         if (level != Level::OFF and level != Level::IGNORE) [[likely]] {
           // Forward the event to the sink
-          sink_->push(name_, level, format, args...);
+          sink_->push(location, name_, level, format, args...);
 
           // CRITICAL: flush the current sink
           if (level == Level::CRITICAL) [[unlikely]] {
@@ -173,7 +177,29 @@ namespace soralog {
      */
     template <typename Format, typename... Args>
     void log(Level level, Format &&format, const Args &...args) {
-      push(level, std::forward<Format>(format), args...);
+      push(level, nullptr, std::forward<Format>(format), args...);
+    }
+
+    /**
+     * @brief Logging entry point with the place of the call (used by macros).
+     *
+     * @tparam Format Format/message type.
+     * @tparam Args Formatting argument types.
+     *
+     * @param location Place of the call. It is copied, but not the name of
+     * its file, which a sink may write after the call returns: that one must
+     * be in static storage, as __FILE__ and std::source_location::file_name()
+     * are, and in a shared library it must not be unloaded before then.
+     * @param level Requested log level.
+     * @param format Format string or message.
+     * @param args Formatting arguments.
+     */
+    template <typename Format, typename... Args>
+    void log(const SourceLocation &location,
+             Level level,
+             const Format &format,
+             const Args &...args) {
+      push(level, &location, format, args...);
     }
 
     /**
@@ -187,73 +213,73 @@ namespace soralog {
     /// Logs an event with TRACE level.
     template <typename... Args>
     void trace(std::string_view format, const Args &...args) {
-      push(Level::TRACE, format, args...);
+      push(Level::TRACE, nullptr, format, args...);
     }
 
     /// Logs a single value with TRACE level.
     template <typename Arg>
     void trace(const Arg &arg) {
-      push(Level::TRACE, "{}", arg);
+      push(Level::TRACE, nullptr, "{}", arg);
     }
 
     /// Logs an event with DEBUG level.
     template <typename... Args>
     void debug(std::string_view format, const Args &...args) {
-      push(Level::DEBUG, format, args...);
+      push(Level::DEBUG, nullptr, format, args...);
     }
 
     /// Logs a single value with DEBUG level.
     template <typename Arg>
     void debug(const Arg &arg) {
-      push(Level::DEBUG, "{}", arg);
+      push(Level::DEBUG, nullptr, "{}", arg);
     }
 
     /// Logs an event with VERBOSE level.
     template <typename... Args>
     void verbose(std::string_view format, const Args &...args) {
-      push(Level::VERBOSE, format, args...);
+      push(Level::VERBOSE, nullptr, format, args...);
     }
 
     /// Logs a single value with VERBOSE level.
     template <typename Arg>
     void verbose(const Arg &arg) {
-      push(Level::VERBOSE, "{}", arg);
+      push(Level::VERBOSE, nullptr, "{}", arg);
     }
 
     /// Logs an event with INFO level.
     template <typename... Args>
     void info(std::string_view format, const Args &...args) {
-      push(Level::INFO, format, args...);
+      push(Level::INFO, nullptr, format, args...);
     }
 
     /// Logs a single value with INFO level.
     template <typename Arg>
     void info(const Arg &arg) {
-      push(Level::INFO, "{}", arg);
+      push(Level::INFO, nullptr, "{}", arg);
     }
 
     /// Logs an event with WARN level.
     template <typename... Args>
     void warn(std::string_view format, const Args &...args) {
-      push(Level::WARN, format, args...);
+      push(Level::WARN, nullptr, format, args...);
     }
 
     /// Logs a single value with WARN level.
     template <typename Arg>
     void warn(const Arg &arg) {
-      push(Level::WARN, "{}", arg);
+      push(Level::WARN, nullptr, "{}", arg);
     }
 
     /// Logs an event with ERROR level.
     template <typename... Args>
     void error(std::string_view format, const Args &...args) {
-      push(Level::ERROR, format, args...);
+      push(Level::ERROR, nullptr, format, args...);
     }
 
     /// Logs a single value with ERROR level.
     template <typename Arg>
     void error(const Arg &arg) {
-      push(Level::ERROR, "{}", arg);
+      push(Level::ERROR, nullptr, "{}", arg);
     }
 
     /**
@@ -266,13 +292,13 @@ namespace soralog {
      */
     template <typename... Args>
     void critical(std::string_view format, const Args &...args) {
-      push(Level::CRITICAL, format, args...);
+      push(Level::CRITICAL, nullptr, format, args...);
     }
 
     /// Logs a single value with CRITICAL level and flushes the sink.
     template <typename Arg>
     void critical(const Arg &arg) {
-      push(Level::CRITICAL, "{}", arg);
+      push(Level::CRITICAL, nullptr, "{}", arg);
     }
 
     /**
@@ -287,14 +313,14 @@ namespace soralog {
      */
     template <typename... Args>
     void fatal(std::string_view format, const Args &...args) {
-      push(Level::FATAL, format, args...);
+      push(Level::FATAL, nullptr, format, args...);
     }
 
     /// Logs a single value with FATAL level using "{}" and terminates the
     /// process.
     template <typename Arg>
     void fatal(const Arg &arg) {
-      push(Level::FATAL, "{}", arg);
+      push(Level::FATAL, nullptr, "{}", arg);
     }
 
     ///@}

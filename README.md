@@ -69,11 +69,12 @@ Apple M4 Max):
   colored), file (reopened on request, for external log rotation), syslog,
   Windows Event Log, and multisinks fanning out to several of them. Each
   sink has its own level and buffering.
-- **Details that save time.** Lines can carry thread names or ids, and
-  messages use `fmt`-style formatting; a macro checks a literal format
-  against its arguments when the code compiles. A sink reacts to a failing
-  disk as configured: it waits, ignores or terminates the process. Trace and
-  debug calls can be compiled out entirely.
+- **Details that save time.** Lines can carry thread names or ids and the
+  place of the logging call, and messages use `fmt`-style formatting; a
+  macro checks a literal format against its arguments when the code
+  compiles. A sink reacts to a failing disk as configured: it waits, ignores
+  or terminates the process. Trace and debug calls can be compiled out
+  entirely.
 
 ### When to choose it
 
@@ -312,6 +313,7 @@ groups:
 | `name`           | string  | Yes      | N/A        | Unique identifier of the sink                                                                               |
 | `type`           | string  | Yes      | N/A        | Sink type (`console`, `file`, `syslog`, `eventlog`, `multisink`)                                            |
 | `thread`         | string  | No       | `none`     | Thread info mode (`name`, `id`, `none`)                                                                     |
+| `source_location` | bool  | No       | `false`    | Write the place of the logging call, see below                                                              |
 | `capacity`       | int     | No       | `64` / `2048`           | Number of events a ring of the event queue holds (console / file, syslog and eventlog); on 64-bit ARM every thread logging into the sink has a ring of its own, up to 16 |
 | `max_message_length` | int | No       | `1024`                  | Max length of a log message in bytes, at least 64                                              |
 | `buffer`         | int     | No       | `131072` / `4194304`    | Size of the write buffer in bytes (console / file, syslog and eventlog); the file sink splits it in two halves, see below |
@@ -325,6 +327,16 @@ Events are written out by a worker thread. It wakes up for one of three reasons,
 - events keep coming fast: the file sink, while they come at 200,000 a second or more, and the console sink, while new ones arrive during a write, let them gather for about 100 µs and write them in larger pieces.
 
 With `latency: 0` every log call writes its event out before returning.
+
+With `source_location: true` a line carries the place of the logging call,
+`main.cpp:42`, between the logger name and the message; a file name longer
+than 32 characters is cut. The macros (`SL_INFO()` and the others) give the
+place, the logger methods (`logger->info()`) do not: their lines have none.
+The place costs the call two stores: the macro keeps the file and the line in
+static storage, the event copies the line and the pointer to the file name,
+and the sink writes them out. So the name must still be there when the sink
+writes: a shared library that logs with the macros must not be unloaded
+before the sinks with `source_location: true` are flushed.
 
 #### Console Sink (`type: console`)
 

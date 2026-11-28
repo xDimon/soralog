@@ -11,6 +11,7 @@ sinks:                             # List of available logging sinks (outputs)
   - name: to_console               # Unique identifier for this sink
     type: console                  # Sink type: 'console' means output to stdout or stderr
     color: true                    # Enables colored output using ANSI escape codes
+    source_location: true          # Writes the place of a call made by a macro: file:line
 
 groups:                            # Log groups define hierarchical loggers
   - name: main                     # Root group handling logs

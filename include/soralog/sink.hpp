@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <cstring>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -95,6 +96,8 @@ namespace soralog {
      * @param max_buffer_size Max buffer size.
      * @param latency Maximum write delay, in milliseconds.
      * @param at_fault Reaction on write failure.
+     * @param with_source_location Whether to write the place of a logging
+     * call, as "file:line": the macros give it.
      */
     Sink(std::string name,
          Level level,
@@ -103,10 +106,12 @@ namespace soralog {
          size_t max_message_length,
          size_t max_buffer_size,
          size_t latency,
-         AtFaultReactionType at_fault)
+         AtFaultReactionType at_fault,
+         bool with_source_location = false)
         : name_(std::move(name)),
           level_(level),
           thread_info_type_(thread_info_type),
+          with_source_location_(with_source_location),
           max_message_length_(max_message_length),
           max_buffer_size_(max_buffer_size),
           latency_(latency),
@@ -131,6 +136,7 @@ namespace soralog {
         : name_(std::move(name)),
           level_(level),
           thread_info_type_(),
+          with_source_location_(),
           max_message_length_(),
           max_buffer_size_(),
           latency_(),
@@ -168,6 +174,26 @@ namespace soralog {
               Level level,
               const Format &format,
               const Args &...args) noexcept(IF_RELEASE) {
+      push(nullptr, name, level, format, args...);
+    }
+
+    /**
+     * @brief Logs an event with the place of the logging call.
+     * @tparam Format Format string type.
+     * @tparam Args Additional argument types.
+     * @param location Place of the call, or nullptr; the name of its file
+     * must be in static storage, the rest is copied.
+     * @param name Logger name.
+     * @param level Log level.
+     * @param format Format string.
+     * @param args Formatting arguments.
+     */
+    template <typename Format, typename... Args>
+    void push(const SourceLocation *location,
+              std::string_view name,
+              Level level,
+              const Format &format,
+              const Args &...args) noexcept(IF_RELEASE) {
       if (level_ < level or level == Level::OFF or level == Level::IGNORE) {
         return;
       }
@@ -182,13 +208,14 @@ namespace soralog {
         size_t position = 0;
         for (size_t attempt = 0;; ++attempt) {
           {
-            auto node = ring.put<kShared ? kPrefetchBytes : 0>(
-                name,
-                thread_info_type_,
-                level,
-                format,
-                max_message_length_,
-                args...);
+            auto node =
+                ring.put<kShared ? kPrefetchBytes : 0>(name,
+                                                       thread_info_type_,
+                                                       level,
+                                                       location,
+                                                       format,
+                                                       max_message_length_,
+                                                       args...);
 
             // Event is queued successfully
             LIKELY_IF((bool)node) {
@@ -229,7 +256,7 @@ namespace soralog {
         }
       } else {
         for (const auto &sink : underlying_sinks_) {
-          sink->push(name, level, format, args...);
+          sink->push(location, name, level, format, args...);
         }
       }
     }
@@ -257,6 +284,39 @@ namespace soralog {
     virtual void rotate() noexcept = 0;
 
    protected:
+    /// Longest name of a file written as the place of a call: a longer one
+    /// is cut
+    static constexpr size_t kMaxSourceFileLength = 32;
+
+    /// Room for the place of a call in a line: the file, ':', the line and a
+    /// separator
+    static constexpr size_t kMaxSourceLength = kMaxSourceFileLength + 16;
+
+    /**
+     * @brief Writes the place of the call of an event as "file:line", if the
+     * sink is set to write it and the call gave it.
+     * @param ptr Where to write; moved past what is written, at most
+     * kMaxSourceLength - 2 bytes, the separator is not written.
+     * @param event The event.
+     * @return Whether anything was written.
+     */
+    bool put_source(char *&ptr, const Event &event) const noexcept {
+      if (not with_source_location_) {
+        return false;
+      }
+      auto location = event.location();
+      if (not location) {
+        return false;
+      }
+      auto file = location->file.substr(0, kMaxSourceFileLength);
+      std::memcpy(ptr, file.data(), file.size());
+      // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+      ptr += file.size();
+      *ptr++ = ':';  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+      ptr = fmt::format_to(ptr, "{}", location->line);
+      return true;
+    }
+
     /**
      * @brief Takes the queued events out of the queue to make room in it;
      * returns when those queued before the call are taken, written or not.
@@ -297,6 +357,7 @@ namespace soralog {
     const std::string name_;                   ///< Sink name.
     Level level_;                              ///< Minimum accepted log level.
     const ThreadInfoType thread_info_type_;    ///< Thread info logging type.
+    const bool with_source_location_;          ///< Write call places.
     const size_t max_message_length_;          ///< Max message length.
     const size_t max_buffer_size_;             ///< Max buffer size.
     const std::chrono::milliseconds latency_;  ///< Max write delay.

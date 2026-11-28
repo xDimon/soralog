@@ -259,6 +259,26 @@ namespace soralog {
     return std::nullopt;
   }
 
+  bool ConfiguratorFromYAML::Applicator::parseSourceLocation(
+      const std::string &name, const YAML::Node &sink_node) {
+    auto source_node = sink_node["source_location"];
+    if (not source_node.IsDefined()) {
+      return false;
+    }
+    bool value = false;
+    if (not source_node.IsScalar()
+        or not YAML::convert<bool>::decode(source_node, value)) {
+      res.message += fmt::format(
+          "W:{}: Property 'source_location' of sink '{}' is not true or "
+          "false\n",
+          id,
+          name);
+      res.has_warning = true;
+      return false;
+    }
+    return value;
+  }
+
   void ConfiguratorFromYAML::Applicator::parseSink(size_t number,
                                                    const YAML::Node &sink) {
     bool fail = false;
@@ -526,6 +546,9 @@ namespace soralog {
       }
     }
 
+    // Parse writing of the place of a call
+    auto with_source_location = parseSourceLocation(name, sink_node);
+
     // Parse logging level
     auto level = parseLevel(fmt::format("sink '{}'", name), sink_node)
                      .value_or(Level::TRACE);
@@ -536,6 +559,7 @@ namespace soralog {
                                                     "stream",
                                                     "color",
                                                     "thread",
+                                                    "source_location",
                                                     "capacity",
                                                     "buffer",
                                                     "max_message_length",
@@ -571,7 +595,8 @@ namespace soralog {
                                 max_message_length,
                                 buffer_size,
                                 latency,
-                                at_fault);
+                                at_fault,
+                                with_source_location);
   }
 
   void ConfiguratorFromYAML::Applicator::parseSinkToFile(
@@ -738,6 +763,9 @@ namespace soralog {
       }
     }
 
+    // Parse writing of the place of a call
+    auto with_source_location = parseSourceLocation(name, sink_node);
+
     // Parse logging level
     auto level = parseLevel(fmt::format("sink '{}'", name), sink_node)
                      .value_or(Level::TRACE);
@@ -747,6 +775,7 @@ namespace soralog {
                                                     "type",
                                                     "path",
                                                     "thread",
+                                                    "source_location",
                                                     "capacity",
                                                     "buffer",
                                                     "max_message_length",
@@ -787,7 +816,8 @@ namespace soralog {
                              max_message_length,
                              buffer_size,
                              latency,
-                             at_fault);
+                             at_fault,
+                             with_source_location);
   }
 
 #ifdef SORALOG_SYSLOG_SINK
@@ -955,6 +985,9 @@ namespace soralog {
       }
     }
 
+    // Parse writing of the place of a call
+    auto with_source_location = parseSourceLocation(name, sink_node);
+
     // Parse logging level
     auto level = parseLevel(fmt::format("sink '{}'", name), sink_node)
                      .value_or(Level::TRACE);
@@ -964,6 +997,7 @@ namespace soralog {
                                                     "type",
                                                     "ident",
                                                     "thread",
+                                                    "source_location",
                                                     "capacity",
                                                     "buffer",
                                                     "max_message_length",
@@ -1004,7 +1038,8 @@ namespace soralog {
                                max_message_length,
                                buffer_size,
                                latency,
-                               at_fault);
+                               at_fault,
+                               with_source_location);
   }
 #endif
 
@@ -1197,6 +1232,9 @@ namespace soralog {
       }
     }
 
+    // Parse writing of the place of a call
+    auto with_source_location = parseSourceLocation(name, sink_node);
+
     // Parse logging level
     auto level = parseLevel(fmt::format("sink '{}'", name), sink_node)
                      .value_or(Level::TRACE);
@@ -1207,6 +1245,7 @@ namespace soralog {
                                                     "source",
                                                     "event_id",
                                                     "thread",
+                                                    "source_location",
                                                     "capacity",
                                                     "buffer",
                                                     "max_message_length",
@@ -1248,7 +1287,8 @@ namespace soralog {
                                  buffer_size,
                                  latency,
                                  at_fault,
-                                 event_id);
+                                 event_id,
+                                 with_source_location);
   }
 #endif
 

@@ -56,6 +56,8 @@ namespace soralog {
      * @param at_fault Optional reaction type in case of failure (not used
      * by this sink).
      * @param event_id Optional event ID of the records; 0 by default.
+     * @param with_source_location Whether to write the place of a logging
+     * call, as "file:line"; false by default.
      * @throws std::system_error if the event source can't be open.
      */
     SinkToEventLog(std::string name,
@@ -67,7 +69,8 @@ namespace soralog {
                    std::optional<size_t> buffer_size = {},
                    std::optional<size_t> latency = {},
                    std::optional<AtFaultReactionType> at_fault = {},
-                   std::optional<uint32_t> event_id = {});
+                   std::optional<uint32_t> event_id = {},
+                   bool with_source_location = false);
 
     /**
      * @brief Destroys the sink, ensuring buffered logs are written.

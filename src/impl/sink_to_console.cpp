@@ -270,7 +270,8 @@ namespace soralog {
                                std::optional<size_t> max_message_length,
                                std::optional<size_t> buffer_size,
                                std::optional<size_t> latency,
-                               std::optional<AtFaultReactionType> at_fault)
+                               std::optional<AtFaultReactionType> at_fault,
+                               bool with_source_location)
       : Sink(std::move(name),
              level,
              thread_info_type.value_or(ThreadInfoType::NONE),
@@ -279,7 +280,8 @@ namespace soralog {
                  1u << 10),                   // Default: 1024 bytes per message
              buffer_size.value_or(1u << 17),  // Default: 128 KB buffer
              latency.value_or(200),           // Default: 200 ms latency
-             at_fault.value_or(AtFaultReactionType::IGNORE)),
+             at_fault.value_or(AtFaultReactionType::IGNORE),
+             with_source_location),
         stream_(stream_type == Stream::STDERR
                     ? std::cerr
                     : std::cout),  // Selects output stream
@@ -519,6 +521,11 @@ namespace soralog {
 
         put_separator(ptr);
 
+        // Append place of the call
+        if (put_source(ptr, event)) {
+          put_separator(ptr);
+        }
+
         // Append log message.
         if (with_color_) {
           put_text_style(ptr, event.level());
@@ -534,9 +541,11 @@ namespace soralog {
       }
 
       // Flush buffer if the next event might not fit into it (sizeof(Event)
-      // covers the line prefix, the message is added on top), if there are no
-      // more events to process, or if it's time to flush.
-      if (static_cast<size_t>(end - ptr) < sizeof(Event) + max_message_length_
+      // covers the line prefix, the message and the place of the call are
+      // added on top), if there are no more events to process, or if it's
+      // time to flush.
+      if (static_cast<size_t>(end - ptr)
+              < sizeof(Event) + max_message_length_ + kMaxSourceLength
           or (not appended)
           or (++unchecked % kDeadlineCheckInterval == 0
               and std::chrono::steady_clock::now()

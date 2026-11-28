@@ -15,6 +15,7 @@
 #include <yaml-cpp/yaml.h>
 
 #include <soralog/logging_system.hpp>
+#include <soralog/sink.hpp>
 
 namespace soralog {
 
@@ -97,6 +98,17 @@ namespace soralog {
        */
       std::optional<Level> parseLevel(const std::string &target,
                                       const YAML::Node &node);
+
+      /**
+       * @brief Parses whether a sink writes the place of a logging call:
+       * property 'source_location', true or false.
+       * @param name Name of the sink.
+       * @param sink_node YAML node of the sink.
+       * @return The value; false if the property is absent or is not true
+       * or false.
+       */
+      bool parseSourceLocation(const std::string &name,
+                               const YAML::Node &sink_node);
 
       /**
        * @brief Parses and registers sink configurations.
