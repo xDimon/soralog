@@ -114,4 +114,4 @@
   _SL_LOG((LOG), soralog::Level::CRITICAL, (FMT), ##__VA_ARGS__)
 
 #define SL_FATAL(LOG, FMT, ...) \
-  _SL_LOG((LOG), soralog::Level::FATAL, (FMT), ##__VA_ARGS__);
+  _SL_LOG((LOG), soralog::Level::FATAL, (FMT), ##__VA_ARGS__)

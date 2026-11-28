@@ -284,6 +284,27 @@ TEST_F(MacrosTest, CustomLevel) {
  *        std::string_view, std::string) are used in logging macros.
  * @then The formatted log message should match the expected output.
  */
+/**
+ * @test FatalIsOneStatement
+ * @brief Tests that SL_FATAL expands to one statement, like the other macros.
+ *
+ * @given A logger instance.
+ * @when SL_FATAL is the body of an if branch followed by else.
+ * @then The code compiles, and the macro logs at the FATAL level.
+ */
+TEST_F(MacrosTest, FatalIsOneStatement) {
+  bool other_branch = false;
+  // clang-format off: braces would hide a stray semicolon after the macro
+  if (logger_->last_level == Level::OFF)
+    SL_FATAL(logger(), "Fatal: {}", "one statement");
+  else
+    other_branch = true;
+  // clang-format on
+  EXPECT_FALSE(other_branch);
+  EXPECT_TRUE(logger_->last_level == Level::FATAL);
+  EXPECT_TRUE(logger_->last_message == "Fatal: one statement");
+}
+
 TEST_F(MacrosTest, CalculatedFormat) {
   // String literal format string
   SL_DEBUG(logger(), "ping => {}", "pong");
