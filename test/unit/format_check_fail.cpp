@@ -34,6 +34,9 @@ void formatCheckFail(FakeLogger *logger, int number) {
 #if defined(FORMAT_CHECK_CASE_UNCLOSED_BRACE)
   SL_WARN(logger, R"(Unclosed brace: {)", number);
 #endif
+#if defined(FORMAT_CHECK_CASE_ASSERT_MESSAGE)
+  SL_ASSERT(logger, ERROR, number > 0, "Two placeholders: {} {}", number);
+#endif
   (void)logger;
   (void)number;
 }

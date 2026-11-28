@@ -355,6 +355,94 @@ TEST_F(MacrosTest, UncheckedFormats) {
 }
 
 /**
+ * @test AssertPasses
+ * @brief Tests that a true condition of SL_ASSERT logs nothing.
+ *
+ * @given A logger instance and a condition that holds.
+ * @when SL_ASSERT checks it with a message.
+ * @then Nothing is logged, the condition is evaluated once, the arguments of
+ * the message are not evaluated.
+ */
+TEST_F(MacrosTest, AssertPasses) {
+  int conditions = 0;
+  int args = 0;
+  auto condition = [&] { return ++conditions > 0; };
+  auto arg = [&] { return ++args; };
+
+  SL_ASSERT(logger(), ERROR, condition(), "arg: {}", arg());
+  EXPECT_EQ(conditions, 1);
+  EXPECT_EQ(args, 0);
+  EXPECT_TRUE(logger_->last_level == Level::OFF);
+}
+
+/**
+ * @test AssertFails
+ * @brief Tests the line of a false condition of SL_ASSERT.
+ *
+ * @given A logger instance and a condition that does not hold.
+ * @when SL_ASSERT checks it without a message and with one.
+ * @then The condition, the file and the line are logged at the given level,
+ * followed by the message if there is one.
+ */
+TEST_F(MacrosTest, AssertFails) {
+  int value = 1;
+
+  SL_ASSERT(logger(), ERROR, value > 1);
+  int line = __LINE__ - 1;
+  EXPECT_TRUE(logger_->last_level == Level::ERROR);
+  EXPECT_EQ(
+      logger_->last_message,
+      fmt::format("Assertion failed: value > 1 (macros_test.cpp:{})", line));
+
+  SL_ASSERT(logger(), WARN, value == 2, "value is {}", value);
+  line = __LINE__ - 1;
+  EXPECT_TRUE(logger_->last_level == Level::WARN);
+  EXPECT_EQ(logger_->last_message,
+            fmt::format("Assertion failed: value == 2 (macros_test.cpp:{}): "
+                        "value is 1",
+                        line));
+
+  std::string format = "built {}";
+  SL_ASSERT(logger(), CRITICAL, value == 3, format, "message");
+  EXPECT_TRUE(logger_->last_level == Level::CRITICAL);
+  EXPECT_TRUE(logger_->last_message.ends_with("): built message"));
+}
+
+/**
+ * @test AssertBelowLevel
+ * @brief Tests SL_ASSERT at a level the logger does not log.
+ *
+ * @given A logger at the WARN level and a condition that does not hold.
+ * @when SL_ASSERT checks it at the DEBUG level.
+ * @then The condition is evaluated, nothing is logged.
+ */
+TEST_F(MacrosTest, AssertBelowLevel) {
+  struct WarnLogger : FakeLogger {
+    static Level level() {
+      return Level::WARN;
+    }
+  };
+  auto logger = std::make_shared<WarnLogger>();
+  int conditions = 0;
+
+  SL_ASSERT(logger, DEBUG, ++conditions == 0, "never {}", "logged");
+  EXPECT_EQ(conditions, 1);
+  EXPECT_TRUE(logger->last_level == Level::OFF);
+}
+
+/**
+ * @test AssertFatalAborts
+ * @brief Tests that a false condition of SL_ASSERT at FATAL aborts.
+ *
+ * @given A logger instance that does not abort by itself.
+ * @when SL_ASSERT checks a false condition at the FATAL level.
+ * @then The process is aborted.
+ */
+TEST_F(MacrosTest, AssertFatalAborts) {
+  EXPECT_DEATH(SL_ASSERT(logger(), FATAL, logger_ == nullptr), "");
+}
+
+/**
  * @test ArgumentOfMacro
  * @brief Tests that a logging macro can be an argument of another macro.
  *
@@ -368,6 +456,13 @@ TEST_F(MacrosTest, ArgumentOfMacro) {
 }
 
 namespace {
+  /// Logs with arguments that depend on a template parameter
+  template <typename Logger, typename T>
+  void logDependent(const Logger &logger, T value) {
+    SL_INFO(logger, "dependent {}", value);
+    SL_ASSERT(logger, WARN, value < 0, "value {}", value);
+  }
+
   /// A coroutine that never suspends, enough for co_await in a statement
   struct Task {
     struct promise_type {
@@ -399,6 +494,28 @@ namespace {
 }  // namespace
 
 /**
+ * @test InTemplates
+ * @brief Tests the macros with arguments that depend on template parameters.
+ *
+ * @given A logger instance.
+ * @when A function template and a generic lambda log their argument with a
+ *       literal format, and SL_ASSERT checks it with a message.
+ * @then The code compiles - the check of the format names no dependent
+ *       template - and the lines are as for other code.
+ */
+TEST_F(MacrosTest, InTemplates) {
+  logDependent(logger(), 7);
+  EXPECT_TRUE(logger_->last_level == Level::WARN);
+  EXPECT_TRUE(logger_->last_message.ends_with("): value 7"));
+
+  auto generic = [this](auto value) {
+    SL_DEBUG(logger(), "generic {}", value);
+  };
+  generic(2.5);
+  EXPECT_TRUE(logger_->last_message == "generic 2.5");
+}
+
+/**
  * @test CoAwaitInArguments
  * @brief Tests co_await in the arguments of the macros.
  *
@@ -413,6 +530,27 @@ TEST_F(MacrosTest, CoAwaitInArguments) {
   };
   coroutine(logger_);
   EXPECT_TRUE(logger_->last_message == "awaited 5");
+}
+
+/**
+ * @test AssertFormatError
+ * @brief Tests an error in a message format of SL_ASSERT built at run time.
+ *
+ * @given A logger instance and a format with two placeholders built at run
+ *        time.
+ * @when SL_ASSERT fails with it and one argument.
+ * @then The line keeps the condition and the place, and says what is wrong
+ *       with the format in place of the message.
+ */
+TEST_F(MacrosTest, AssertFormatError) {
+  std::string format = "{} and {}";
+  SL_ASSERT(logger(), ERROR, format.empty(), format, 1);
+  EXPECT_TRUE(logger_->last_level == Level::ERROR);
+  EXPECT_TRUE(logger_->last_message.starts_with(
+      "Assertion failed: format.empty() (macros_test.cpp:"))
+      << logger_->last_message;
+  EXPECT_NE(logger_->last_message.find("): Format error: "), std::string::npos)
+      << logger_->last_message;
 }
 
 TEST_F(MacrosTest, CalculatedFormat) {

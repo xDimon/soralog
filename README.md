@@ -229,6 +229,29 @@ off, e.g. while moving code with such errors to a new version. The check needs
 arguments need a `formatter` whose `parse()` is `constexpr`, as `fmt::format()`
 needs.
 
+### Assertions
+
+`SL_ASSERT` checks a condition in every build, not only in debug ones like
+`assert`, and logs it when it is false:
+
+```cpp
+SL_ASSERT(logger, ERROR, not queue.empty());
+SL_ASSERT(logger, WARN, size <= limit, "size {} of {}", size, limit);
+```
+
+The arguments go in the order of `SL_LOG`: the logger, the level, then what
+is logged. The level is a bare name: `TRACE`, `DEBUG`, `VERBOSE`, `INFO`,
+`WARN`, `ERROR`, `CRITICAL` or `FATAL`; `soralog::Level::ERROR` does not
+compile there, and `ERROR` works after `<windows.h>` too. A false condition
+logs `Assertion failed: not queue.empty() (main.cpp:42)` at that level,
+followed by `: <message>` if a message is given. The condition is evaluated
+once, whatever the level of the logger; the message is formatted only when
+the condition is false, and a literal format of it is checked at compile
+time. At `FATAL` the process is aborted after the line, even if the logger is
+turned off: a false condition there means the program cannot go on. A
+condition with a comma outside parentheses goes in parentheses, as with
+`assert`.
+
 On Windows `<windows.h>` defines macros `ERROR` and `IGNORE`. Soralog headers
 and macros work with either include order, but `Level::ERROR`,
 `Level::IGNORE` and `AtFaultReactionType::IGNORE` written in your own code
@@ -392,7 +415,8 @@ Soralog provides various examples demonstrating different use cases and configur
 7. **07-multisink_with_different_level** – Extends the multisink example by setting different log levels for different sinks.
 8. **08-logfile** – Logging to file with buffering and latency control.
 9. **09-logfile_rotate** – Logfile rotation using `logrotate`.
-10. **99-most_features** – A comprehensive example showcasing most of Soralog’s features, including:
+10. **10-macros** – Macros beyond plain logging: `SL_ASSERT`.
+11. **99-most_features** – A comprehensive example showcasing most of Soralog’s features, including:
     - multi configurators
     - multisinks
     - per-sink log levels

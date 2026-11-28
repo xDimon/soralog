@@ -13,6 +13,14 @@ target_link_libraries(libs4test INTERFACE
     logger
     )
 
+addtest(assert_test
+    assert_test.cpp
+    )
+target_link_libraries(assert_test
+    libs4test
+    sink_to_file
+    )
+
 addtest(circular_buffer_test
     circular_buffer_test.cpp
     )
@@ -129,7 +137,7 @@ target_link_libraries(util_test
 # the latter is a test as well, which the failing ones require: a build
 # that fails for another reason - the build directory, the generator -
 # fails it too, and the others are not run.
-set(format_check_cases MISSING_ARGUMENT WRONG_TYPE UNCLOSED_BRACE)
+set(format_check_cases MISSING_ARGUMENT WRONG_TYPE UNCLOSED_BRACE ASSERT_MESSAGE)
 add_library(format_check_unchecked OBJECT format_check_fail.cpp)
 target_link_libraries(format_check_unchecked fmt::fmt)
 target_compile_definitions(format_check_unchecked PRIVATE SORALOG_NO_FORMAT_CHECK)

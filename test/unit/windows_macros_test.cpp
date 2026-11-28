@@ -72,3 +72,20 @@ TEST(WindowsMacrosTest, ErrorMacro) {
   EXPECT_STREQ(soralog::levelToStr(logger->last_level), "Error");
   EXPECT_EQ(logger->last_message, "error #1");
 }
+
+/**
+ * @test AssertErrorLevel
+ * @brief Tests SL_ASSERT with the ERROR level where ERROR is a macro.
+ *
+ * @given A logger, ERROR defined as a macro before soralog headers.
+ * @when SL_ASSERT checks a false condition at the ERROR level.
+ * @then The failure is logged with the error level.
+ */
+TEST(WindowsMacrosTest, AssertErrorLevel) {
+  auto logger = std::make_shared<FakeLogger>();
+  SL_ASSERT(logger, ERROR, logger == nullptr, "#{}", 2);
+  EXPECT_EQ(logger->last_level, soralog::detail::level_error);
+  EXPECT_TRUE(logger->last_message.starts_with(
+      "Assertion failed: logger == nullptr (windows_macros_test.cpp:"));
+  EXPECT_TRUE(logger->last_message.ends_with("): #2"));
+}

@@ -9,6 +9,10 @@
 
 #include <soralog/logger.hpp>
 
+#include <algorithm>
+#include <cstdlib>
+#include <string_view>
+#include <tuple>
 #include <type_traits>
 
 /**
@@ -34,12 +38,12 @@
  */
 
 /**
- * @brief Whether a format is checked: a string literal, as its type and its
- * spelling tell. As a value of std::true_type or std::false_type, the first
- * argument of the call that logs: the call takes a literal format as
- * `fmt::format_string` of its arguments, and fmt checks it when the code
- * compiles. Nothing is evaluated for the check: the arguments are evaluated
- * once, by the call itself.
+ * @brief Whether a format, or the first of a message, is checked: a string
+ * literal, as its type and its spelling tell. As a value of std::true_type or
+ * std::false_type, the first argument of the call that logs: the call takes
+ * a literal format as `fmt::format_string` of its arguments, and fmt checks
+ * it when the code compiles. Nothing is evaluated for the check: the
+ * arguments are evaluated once, by the call itself.
  *
  * With `SORALOG_NO_FORMAT_CHECK` nothing is checked.
  */
@@ -49,13 +53,41 @@
    and soralog::detail::is_string_literal_spelling(#FMT))
 #define _SL_FORMAT_KIND(FMT) \
   std::bool_constant<_SL_IS_FORMAT_LITERAL(FMT)> {}
+#define _SL_MESSAGE_KIND(...)                                          \
+  std::bool_constant<(                                                 \
+      soralog::detail::is_const_char_array_v<                          \
+          decltype(soralog::detail::first_of(_SL_FIRST(__VA_ARGS__)))> \
+      and soralog::detail::is_string_literal_spelling(#__VA_ARGS__))> {}
 #else
 #define _SL_IS_FORMAT_LITERAL(FMT) false
 #define _SL_FORMAT_KIND(FMT) \
   std::false_type {}
+#define _SL_MESSAGE_KIND(...) \
+  std::false_type {}
 #endif
 
+// The first of the arguments, or nothing if there are none
+#define _SL_EXPAND(X) X
+#define _SL_FIRST_(FIRST, ...) FIRST
+#define _SL_FIRST(...) _SL_EXPAND(_SL_FIRST_(__VA_ARGS__, _sl_none))
+
 namespace soralog::detail {
+
+  /// No message: what first_of() names without arguments
+  struct NoMessage {};
+
+  /// Declared only: names the type of the first of a message in decltype()
+  NoMessage first_of();
+
+  template <typename First>
+  const First &first_of(const First &first);
+
+  /// A checked literal format as a view, for the call that logs it
+  template <typename... Args>
+  constexpr std::string_view format_view(
+      fmt::format_string<const Args &...> format) {
+    return {format.get().data(), format.get().size()};
+  }
 
   /**
    * @brief Logs a literal format of a plain logging macro: given twice, as
@@ -180,3 +212,160 @@ namespace soralog::detail {
 
 #define SL_FATAL(LOG, FMT, ...) \
   _SL_LOG((LOG), soralog::Level::FATAL, (FMT), ##__VA_ARGS__)
+
+namespace soralog::detail {
+
+  /// The name of a file, without the directories of the path to it.
+  constexpr std::string_view file_name(std::string_view path) {
+    auto slash = path.find_last_of("/\\");
+    return slash == std::string_view::npos ? path : path.substr(slash + 1);
+  }
+
+  /// The message of a failed assertion: formatted with the line, as an
+  /// argument of it, so that an error in a format built at run time is
+  /// reported in the line, as for any other message.
+  template <typename Format, typename... Args>
+  struct AssertionMessage {
+    const Format &format;
+    std::tuple<const Args &...> args;
+  };
+
+  template <typename Format, typename... Args>
+  AssertionMessage<Format, Args...> assertion_message(const Format &format,
+                                                      const Args &...args) {
+    return {format, {args...}};
+  }
+
+  /**
+   * @brief Logs a failed assertion and, at the FATAL level, aborts.
+   *
+   * The line is "Assertion failed: <condition> (<file>:<line>)", followed by
+   * ": <message>" if a message is given. It is logged only if the level of
+   * the logger allows it; a FATAL assertion aborts the process in any case.
+   */
+  template <typename Log, typename... Message>
+  void assertion_failed(std::false_type,
+                        Log &&log,
+                        Level level,
+                        std::string_view condition,
+                        std::string_view file,
+                        int line,
+                        const Message &...message) {
+    if (log->level() >= level) {
+      if constexpr (sizeof...(Message) == 0) {
+        log->log(level,
+                 "Assertion failed: {} ({}:{})",
+                 condition,
+                 file_name(file),
+                 line);
+      } else {
+        log->log(level,
+                 "Assertion failed: {} ({}:{}): {}",
+                 condition,
+                 file_name(file),
+                 line,
+                 assertion_message(message...));
+      }
+    }
+    if (level == Level::FATAL) {
+      std::abort();
+    }
+  }
+
+  /// A message with a literal format: checked by the type of its parameter
+  template <typename Log, typename... Args>
+  void assertion_failed(std::true_type,
+                        Log &&log,
+                        Level level,
+                        std::string_view condition,
+                        std::string_view file,
+                        int line,
+                        fmt::format_string<const Args &...> format,
+                        const Args &...args) {
+    assertion_failed(std::false_type{},
+                     log,
+                     level,
+                     condition,
+                     file,
+                     line,
+                     format_view<Args...>(format),
+                     args...);
+  }
+
+}  // namespace soralog::detail
+
+template <typename Format, typename... Args>
+struct fmt::formatter<soralog::detail::AssertionMessage<Format, Args...>> {
+  constexpr auto parse(fmt::format_parse_context &context) {
+    return context.begin();
+  }
+
+  // An error in a format built at run time is written in place of the
+  // message, with that format: the rest of the line - the condition and the
+  // place of the assertion - is kept
+  auto format(const soralog::detail::AssertionMessage<Format, Args...> &message,
+              fmt::format_context &context) const {
+    // Formatted aside first: a failure halfway leaves nothing in the line
+    auto format = soralog::detail::compile_string_to_view(message.format);
+    fmt::memory_buffer buffer;
+    try {
+      std::apply(
+          [&](const auto &...args) {
+            fmt::vformat_to(
+                fmt::appender(buffer), format, fmt::make_format_args(args...));
+          },
+          message.args);
+    } catch (const std::exception &exception) {
+      return fmt::format_to(context.out(),
+                            "Format error: {}; Format: {}",
+                            exception.what(),
+                            format);
+    }
+    return std::copy(buffer.begin(), buffer.end(), context.out());
+  }
+};
+
+// Levels of SL_ASSERT, by their bare names. The name is pasted, not expanded:
+// SL_ASSERT(log, ERROR, ...) works after <windows.h> defines ERROR.
+#define _SL_ASSERT_LEVEL_TRACE soralog::Level::TRACE
+#define _SL_ASSERT_LEVEL_DEBUG soralog::Level::DEBUG
+#define _SL_ASSERT_LEVEL_VERBOSE soralog::Level::VERBOSE
+#define _SL_ASSERT_LEVEL_INFO soralog::Level::INFO
+#define _SL_ASSERT_LEVEL_WARN soralog::Level::WARN
+#define _SL_ASSERT_LEVEL_ERROR soralog::detail::level_error
+#define _SL_ASSERT_LEVEL_CRITICAL soralog::Level::CRITICAL
+#define _SL_ASSERT_LEVEL_FATAL soralog::Level::FATAL
+
+/**
+ * @brief Checks a condition, in every build; if it is false, logs it.
+ *
+ * `SL_ASSERT(logger, LEVEL, condition)` or
+ * `SL_ASSERT(logger, LEVEL, condition, format, args...)`: the order of the
+ * other macros - logger, level, then what is logged. LEVEL is a bare name:
+ * TRACE, DEBUG, VERBOSE, INFO, WARN, ERROR, CRITICAL or FATAL.
+ *
+ * The condition is evaluated once, whatever the level of the logger. If it
+ * is false, the line "Assertion failed: <condition> (<file>:<line>)" is
+ * logged at LEVEL, followed by ": <message>" if a message is given; the
+ * message is formatted only then, and a literal format of it is checked at
+ * compile time, as for the other macros. At FATAL the process is aborted
+ * after the line, even if the logger is turned off: a false condition there
+ * means the program cannot go on. A condition with a comma outside
+ * parentheses or brackets must be put in parentheses, as for `assert`.
+ */
+// NOLINTBEGIN(cppcoreguidelines-avoid-do-while)
+// clang-format off: it does not break the line before ##__VA_ARGS__
+#define SL_ASSERT(LOG, LEVEL, COND, ...)                         \
+  do {                                                           \
+    if (not static_cast<bool>(COND)) [[unlikely]] {              \
+      soralog::detail::assertion_failed(_SL_MESSAGE_KIND(__VA_ARGS__), \
+                                        (LOG),                   \
+                                        _SL_ASSERT_LEVEL_##LEVEL, \
+                                        #COND,                   \
+                                        __FILE__,                \
+                                        __LINE__,                \
+                                        ##__VA_ARGS__);          \
+    }                                                            \
+  } while (false)
+// clang-format on
+// NOLINTEND(cppcoreguidelines-avoid-do-while)
