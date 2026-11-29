@@ -124,6 +124,13 @@ target_link_libraries(macros_test
     fmt::fmt
     )
 
+addtest(rate_limit_test
+    rate_limit_test.cpp
+    )
+target_link_libraries(rate_limit_test
+    fmt::fmt
+    )
+
 addtest(source_location_test
     source_location_test.cpp
     )
@@ -145,7 +152,8 @@ target_link_libraries(util_test
 # the latter is a test as well, which the failing ones require: a build
 # that fails for another reason - the build directory, the generator -
 # fails it too, and the others are not run.
-set(format_check_cases MISSING_ARGUMENT WRONG_TYPE UNCLOSED_BRACE ASSERT_MESSAGE)
+set(format_check_cases
+    MISSING_ARGUMENT WRONG_TYPE UNCLOSED_BRACE ASSERT_MESSAGE RATE_LIMITED)
 add_library(format_check_unchecked OBJECT format_check_fail.cpp)
 target_link_libraries(format_check_unchecked fmt::fmt)
 target_compile_definitions(format_check_unchecked PRIVATE SORALOG_NO_FORMAT_CHECK)

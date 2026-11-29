@@ -37,6 +37,9 @@ void formatCheckFail(FakeLogger *logger, int number) {
 #if defined(FORMAT_CHECK_CASE_ASSERT_MESSAGE)
   SL_ASSERT(logger, ERROR, number > 0, "Two placeholders: {} {}", number);
 #endif
+#if defined(FORMAT_CHECK_CASE_RATE_LIMITED)
+  SL_INFO_EVERY_N(logger, 10, "Two placeholders: {} {}", number);
+#endif
   (void)logger;
   (void)number;
 }

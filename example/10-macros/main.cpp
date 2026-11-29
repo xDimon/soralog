@@ -9,8 +9,12 @@
  *
  * SL_ASSERT checks a condition in every build and logs it when it is false,
  * at the level given; at FATAL it aborts the process after the line.
+ * SL_<LEVEL>_LIMIT, _EVERY_N and _ONCE keep a few lines of a call site that
+ * repeats and count the rest.
  */
 
+#include <chrono>
+#include <thread>
 #include <type_traits>
 #include <vector>
 
@@ -48,4 +52,25 @@ int main() {
   // At FATAL the process is aborted after the line, even if the logger is
   // turned off:
   //   SL_ASSERT(logger, FATAL, queue.size() == 3, "queue is corrupt");
+
+  using namespace std::chrono_literals;
+
+  // A storm of the same line: at most one a second; the next one says how
+  // many were suppressed. Here: "retry 0", then "retry 300 (+299 suppressed)"
+  for (int i = 0; i <= 300; ++i) {
+    SL_WARN_LIMIT(logger, 1s, "retry {}", i);
+    if (i == 299) {
+      std::this_thread::sleep_for(1100ms);
+    }
+  }
+
+  // Every 100th call: "batch 1", "batch 101", "batch 201"
+  for (int i = 1; i <= 250; ++i) {
+    SL_DEBUG_EVERY_N(logger, 100, "batch {}", i);
+  }
+
+  // The first call only
+  for (int i = 0; i < 3; ++i) {
+    SL_INFO_ONCE(logger, "configuration is not found, using defaults");
+  }
 }

@@ -10,8 +10,12 @@
 #include <soralog/logger.hpp>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
@@ -246,18 +250,19 @@ namespace soralog::detail {
 
 namespace soralog::detail {
 
-  /// The message of a failed assertion: formatted with the line, as an
-  /// argument of it, so that an error in a format built at run time is
-  /// reported in the line, as for any other message.
+  /// A message inside a line: of a failed assertion, or of a rate-limited
+  /// call followed by the number of calls suppressed. Formatted with the
+  /// line, as an argument of it, so that an error in a format built at run
+  /// time is reported in the line, as for any other message.
   template <typename Format, typename... Args>
-  struct AssertionMessage {
+  struct NestedMessage {
     const Format &format;
     std::tuple<const Args &...> args;
   };
 
   template <typename Format, typename... Args>
-  AssertionMessage<Format, Args...> assertion_message(const Format &format,
-                                                      const Args &...args) {
+  NestedMessage<Format, Args...> nested_message(const Format &format,
+                                                const Args &...args) {
     return {format, {args...}};
   }
 
@@ -289,7 +294,7 @@ namespace soralog::detail {
                  condition,
                  file_name(file),
                  line,
-                 assertion_message(message...));
+                 nested_message(message...));
       }
     }
     if (level == Level::FATAL) {
@@ -320,15 +325,15 @@ namespace soralog::detail {
 }  // namespace soralog::detail
 
 template <typename Format, typename... Args>
-struct fmt::formatter<soralog::detail::AssertionMessage<Format, Args...>> {
+struct fmt::formatter<soralog::detail::NestedMessage<Format, Args...>> {
   constexpr auto parse(fmt::format_parse_context &context) {
     return context.begin();
   }
 
   // An error in a format built at run time is written in place of the
   // message, with that format: the rest of the line - the condition and the
-  // place of the assertion - is kept
-  auto format(const soralog::detail::AssertionMessage<Format, Args...> &message,
+  // place of an assertion, the count of a rate-limited call - is kept
+  auto format(const soralog::detail::NestedMessage<Format, Args...> &message,
               fmt::format_context &context) const {
     // Formatted aside first: a failure halfway leaves nothing in the line
     auto format = soralog::detail::compile_string_to_view(message.format);
@@ -394,3 +399,240 @@ struct fmt::formatter<soralog::detail::AssertionMessage<Format, Args...>> {
   } while (false)
 // clang-format on
 // NOLINTEND(cppcoreguidelines-avoid-do-while)
+
+namespace soralog::detail {
+
+  /**
+   * @brief State of a call site logging at most once per interval: one for
+   * all the threads, in static storage of the macro.
+   */
+  struct RateLimit {
+    /// steady_clock time, ns, from which the next line may go
+    std::atomic<int64_t> next{0};
+    /// Calls suppressed since the last line
+    std::atomic<uint64_t> suppressed{0};
+
+    /**
+     * @brief Decides whether a call at the time `now` logs.
+     * @return The number of calls suppressed before it if it logs, nothing
+     * if it is suppressed. Of the threads calling at once after an interval,
+     * one logs.
+     */
+    std::optional<uint64_t> take(int64_t now, int64_t interval) noexcept {
+      auto next_time = next.load(std::memory_order_relaxed);
+      if (now >= next_time
+          and next.compare_exchange_strong(
+              next_time, now + interval, std::memory_order_relaxed)) {
+        return suppressed.exchange(0, std::memory_order_relaxed);
+      }
+      suppressed.fetch_add(1, std::memory_order_relaxed);
+      return std::nullopt;
+    }
+
+    template <typename Rep, typename Period>
+    std::optional<uint64_t> take(
+        std::chrono::duration<Rep, Period> interval) noexcept {
+      using std::chrono::duration_cast;
+      using std::chrono::nanoseconds;
+      return take(duration_cast<nanoseconds>(
+                      std::chrono::steady_clock::now().time_since_epoch())
+                      .count(),
+                  duration_cast<nanoseconds>(interval).count());
+    }
+  };
+
+  /// State of a call site logging every n-th call, the first one included
+  struct EveryN {
+    std::atomic<uint64_t> calls{0};
+
+    bool take(uint64_t n) noexcept {
+      return calls.fetch_add(1, std::memory_order_relaxed) % (n ? n : 1) == 0;
+    }
+  };
+
+  /// State of a call site logging the first call only
+  struct Once {
+    std::atomic_bool done{false};
+
+    bool take() noexcept {
+      return not done.load(std::memory_order_relaxed)
+         and not done.exchange(true, std::memory_order_relaxed);
+    }
+  };
+
+  /// Logs a call of a rate-limited site: as it is if nothing was suppressed
+  /// before it, with " (+N suppressed)" after the message otherwise.
+  template <typename Log, typename Format, typename... Args>
+  void log_limited(std::false_type,
+                   Log &&log,
+                   const SourceLocation &location,
+                   Level level,
+                   uint64_t suppressed,
+                   const Format &format,
+                   const Args &...args) {
+    if (suppressed == 0) {
+      log_at(std::false_type{}, log, location, level, format, args...);
+    } else {
+      log_at(std::false_type{},
+             log,
+             location,
+             level,
+             "{} (+{} suppressed)",
+             nested_message(format, args...),
+             suppressed);
+    }
+  }
+
+  /// A literal format: checked by the type of its parameter
+  template <typename Log, typename... Args>
+  void log_limited(std::true_type,
+                   Log &&log,
+                   const SourceLocation &location,
+                   Level level,
+                   uint64_t suppressed,
+                   fmt::format_string<const Args &...> format,
+                   const Args &...args) {
+    log_limited(std::false_type{},
+                log,
+                location,
+                level,
+                suppressed,
+                format_view<Args...>(format),
+                args...);
+  }
+
+}  // namespace soralog::detail
+
+/**
+ * @brief Base of the rate-limited macros: logs if the level is enabled and
+ * the state of the call site lets the call go.
+ *
+ * The state is checked after the level: a call at a level the logger drops
+ * does not count. It is one per call site, for all the threads.
+ */
+// NOLINTBEGIN(cppcoreguidelines-avoid-do-while)
+// clang-format off: it does not break the line before ##__VA_ARGS__
+#define _SL_LOG_LIMITED(LOG, LVL, STATE, TAKE, FMT, ...)               \
+  do {                                                               \
+    auto &&_sl_log_log = (LOG);                                      \
+    soralog::Level _sl_log_level = (LVL);                            \
+    if (_sl_log_log->level() >= _sl_log_level) {                     \
+      static constinit soralog::detail::STATE _sl_log_state{};       \
+      if (auto _sl_log_take = _sl_log_state.TAKE) {                  \
+        static constexpr auto _sl_log_location =                     \
+            soralog::detail::source_location(__FILE__, __LINE__);    \
+        soralog::detail::log_limited(_SL_FORMAT_KIND(FMT),           \
+                                     _sl_log_log,                    \
+                                     _sl_log_location,               \
+                                     _sl_log_level,                  \
+                                     soralog::detail::suppressed_of( \
+                                         _sl_log_take),              \
+                                     (FMT),                          \
+                                     ##__VA_ARGS__);                 \
+      }                                                              \
+    }                                                                \
+  } while (false)
+// clang-format on
+// NOLINTEND(cppcoreguidelines-avoid-do-while)
+
+namespace soralog::detail {
+
+  /// Calls suppressed before a call that logs: counted by RateLimit only
+  constexpr uint64_t suppressed_of(const std::optional<uint64_t> &taken) {
+    return *taken;
+  }
+
+  constexpr uint64_t suppressed_of(bool) {
+    return 0;
+  }
+
+}  // namespace soralog::detail
+
+/**
+ * @brief Logs at most once per INTERVAL from this call site, for all the
+ * threads together; the next line that goes says how many were suppressed:
+ * "<message> (+N suppressed)". INTERVAL is a std::chrono::duration.
+ */
+// clang-format off
+#define SL_LOG_LIMIT(LOG, LVL, INTERVAL, FMT, ...) \
+  _SL_LOG_LIMITED(                                 \
+      (LOG), (LVL), RateLimit, take(INTERVAL), (FMT), ##__VA_ARGS__)
+// clang-format on
+
+/**
+ * @brief Logs every N-th call from this call site, the first one included,
+ * for all the threads together.
+ */
+#define SL_LOG_EVERY_N(LOG, LVL, N, FMT, ...) \
+  _SL_LOG_LIMITED((LOG), (LVL), EveryN, take(N), (FMT), ##__VA_ARGS__)
+
+/**
+ * @brief Logs the first call from this call site only, of all the threads.
+ */
+#define SL_LOG_ONCE(LOG, LVL, FMT, ...) \
+  _SL_LOG_LIMITED((LOG), (LVL), Once, take(), (FMT), ##__VA_ARGS__)
+
+// The same by level; none for FATAL, whose first call aborts the process.
+// Trace and debug ones are compiled out as SL_TRACE and SL_DEBUG are.
+
+#ifndef WITHOUT_TRACE_LOG_LEVEL
+#define SL_TRACE_LIMIT(LOG, INTERVAL, FMT, ...) \
+  SL_LOG_LIMIT((LOG), soralog::Level::TRACE, INTERVAL, (FMT), ##__VA_ARGS__)
+#define SL_TRACE_EVERY_N(LOG, N, FMT, ...) \
+  SL_LOG_EVERY_N((LOG), soralog::Level::TRACE, N, (FMT), ##__VA_ARGS__)
+#define SL_TRACE_ONCE(LOG, FMT, ...) \
+  SL_LOG_ONCE((LOG), soralog::Level::TRACE, (FMT), ##__VA_ARGS__)
+#else
+#define SL_TRACE_LIMIT(LOG, INTERVAL, FMT, ...)
+#define SL_TRACE_EVERY_N(LOG, N, FMT, ...)
+#define SL_TRACE_ONCE(LOG, FMT, ...)
+#endif
+
+#ifndef WITHOUT_DEBUG_LOG_LEVEL
+#define SL_DEBUG_LIMIT(LOG, INTERVAL, FMT, ...) \
+  SL_LOG_LIMIT((LOG), soralog::Level::DEBUG, INTERVAL, (FMT), ##__VA_ARGS__)
+#define SL_DEBUG_EVERY_N(LOG, N, FMT, ...) \
+  SL_LOG_EVERY_N((LOG), soralog::Level::DEBUG, N, (FMT), ##__VA_ARGS__)
+#define SL_DEBUG_ONCE(LOG, FMT, ...) \
+  SL_LOG_ONCE((LOG), soralog::Level::DEBUG, (FMT), ##__VA_ARGS__)
+#else
+#define SL_DEBUG_LIMIT(LOG, INTERVAL, FMT, ...)
+#define SL_DEBUG_EVERY_N(LOG, N, FMT, ...)
+#define SL_DEBUG_ONCE(LOG, FMT, ...)
+#endif
+
+#define SL_VERBOSE_LIMIT(LOG, INTERVAL, FMT, ...) \
+  SL_LOG_LIMIT((LOG), soralog::Level::VERBOSE, INTERVAL, (FMT), ##__VA_ARGS__)
+#define SL_VERBOSE_EVERY_N(LOG, N, FMT, ...) \
+  SL_LOG_EVERY_N((LOG), soralog::Level::VERBOSE, N, (FMT), ##__VA_ARGS__)
+#define SL_VERBOSE_ONCE(LOG, FMT, ...) \
+  SL_LOG_ONCE((LOG), soralog::Level::VERBOSE, (FMT), ##__VA_ARGS__)
+
+#define SL_INFO_LIMIT(LOG, INTERVAL, FMT, ...) \
+  SL_LOG_LIMIT((LOG), soralog::Level::INFO, INTERVAL, (FMT), ##__VA_ARGS__)
+#define SL_INFO_EVERY_N(LOG, N, FMT, ...) \
+  SL_LOG_EVERY_N((LOG), soralog::Level::INFO, N, (FMT), ##__VA_ARGS__)
+#define SL_INFO_ONCE(LOG, FMT, ...) \
+  SL_LOG_ONCE((LOG), soralog::Level::INFO, (FMT), ##__VA_ARGS__)
+
+#define SL_WARN_LIMIT(LOG, INTERVAL, FMT, ...) \
+  SL_LOG_LIMIT((LOG), soralog::Level::WARN, INTERVAL, (FMT), ##__VA_ARGS__)
+#define SL_WARN_EVERY_N(LOG, N, FMT, ...) \
+  SL_LOG_EVERY_N((LOG), soralog::Level::WARN, N, (FMT), ##__VA_ARGS__)
+#define SL_WARN_ONCE(LOG, FMT, ...) \
+  SL_LOG_ONCE((LOG), soralog::Level::WARN, (FMT), ##__VA_ARGS__)
+
+#define SL_ERROR_LIMIT(LOG, INTERVAL, FMT, ...) \
+  SL_LOG_LIMIT(                                 \
+      (LOG), soralog::detail::level_error, INTERVAL, (FMT), ##__VA_ARGS__)
+#define SL_ERROR_EVERY_N(LOG, N, FMT, ...) \
+  SL_LOG_EVERY_N((LOG), soralog::detail::level_error, N, (FMT), ##__VA_ARGS__)
+#define SL_ERROR_ONCE(LOG, FMT, ...) \
+  SL_LOG_ONCE((LOG), soralog::detail::level_error, (FMT), ##__VA_ARGS__)
+
+#define SL_CRITICAL_LIMIT(LOG, INTERVAL, FMT, ...) \
+  SL_LOG_LIMIT((LOG), soralog::Level::CRITICAL, INTERVAL, (FMT), ##__VA_ARGS__)
+#define SL_CRITICAL_EVERY_N(LOG, N, FMT, ...) \
+  SL_LOG_EVERY_N((LOG), soralog::Level::CRITICAL, N, (FMT), ##__VA_ARGS__)
+#define SL_CRITICAL_ONCE(LOG, FMT, ...) \
+  SL_LOG_ONCE((LOG), soralog::Level::CRITICAL, (FMT), ##__VA_ARGS__)

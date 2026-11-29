@@ -230,6 +230,31 @@ off, e.g. while moving code with such errors to a new version. The check needs
 arguments need a `formatter` whose `parse()` is `constexpr`, as `fmt::format()`
 needs.
 
+### Rate-limited logging
+
+A line in a hot place repeats thousands of times a second when something goes
+wrong. These macros keep a few of such lines and count the rest:
+
+```cpp
+using namespace std::chrono_literals;
+SL_WARN_LIMIT(logger, 1s, "peer {} timed out", id);    // once a second
+SL_DEBUG_EVERY_N(logger, 1000, "batch {} done", n);    // calls 1, 1001, ...
+SL_INFO_ONCE(logger, "no config, using defaults");     // the first call
+```
+
+`_LIMIT` logs at most once per interval, a `std::chrono::duration`; the calls
+in between are not logged but counted, and the next line that goes says how
+many: `peer 7 timed out (+4211 suppressed)`. `_EVERY_N` logs the 1st,
+(N+1)-th, (2N+1)-th call, `_ONCE` the first one. The count is one per call
+site for all the threads: 16 threads on one line still give one line a
+second. The counts add up to all the calls suppressed; with threads calling
+at once, a call that comes while a line is being taken may be counted in it
+rather than in the next one. The level is checked first: a call at a level the logger drops does
+not count. There are such macros for every level but `FATAL`, whose first
+call aborts the process, and `SL_LOG_LIMIT(logger, level, interval, ...)`,
+`SL_LOG_EVERY_N(logger, level, n, ...)`, `SL_LOG_ONCE(logger, level, ...)`
+with the level as an argument.
+
 ### Assertions
 
 `SL_ASSERT` checks a condition in every build, not only in debug ones like
@@ -427,7 +452,7 @@ Soralog provides various examples demonstrating different use cases and configur
 7. **07-multisink_with_different_level** – Extends the multisink example by setting different log levels for different sinks.
 8. **08-logfile** – Logging to file with buffering and latency control.
 9. **09-logfile_rotate** – Logfile rotation using `logrotate`.
-10. **10-macros** – Macros beyond plain logging: `SL_ASSERT`.
+10. **10-macros** – Macros beyond plain logging: `SL_ASSERT`, rate-limited logging.
 11. **99-most_features** – A comprehensive example showcasing most of Soralog’s features, including:
     - multi configurators
     - multisinks
