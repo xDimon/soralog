@@ -131,6 +131,13 @@ target_link_libraries(rate_limit_test
     fmt::fmt
     )
 
+addtest(simple_logger_test
+    simple_logger_test.cpp
+    )
+target_link_libraries(simple_logger_test
+    simple_logger
+    )
+
 addtest(source_location_test
     source_location_test.cpp
     )

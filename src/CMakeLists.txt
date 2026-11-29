@@ -152,6 +152,16 @@ target_link_libraries(logging_system
     sink_to_nowhere
     )
 
+# A logger in one call, without configuration
+add_library(simple_logger
+    simple_logger.cpp
+    )
+target_link_libraries(simple_logger
+    logging_system
+    sink_to_console
+    sink_to_file
+    )
+
 add_library(soralog soralog.cpp)
 target_link_libraries(soralog
     logging_system
@@ -163,10 +173,12 @@ target_link_libraries(soralog
 
 add_library(yaml ALIAS configurator_yaml)
 add_library(fallback ALIAS fallback_configurator)
+add_library(simple ALIAS simple_logger)
 
 add_library(soralog::soralog ALIAS soralog)
 add_library(soralog::yaml ALIAS configurator_yaml)
 add_library(soralog::fallback ALIAS fallback_configurator)
+add_library(soralog::simple ALIAS simple_logger)
 
 set(INSTALL_TARGETS
     sink
@@ -183,6 +195,7 @@ set(INSTALL_TARGETS
 
     logger
     logging_system
+    simple_logger
 
     soralog
     )

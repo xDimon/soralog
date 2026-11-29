@@ -5,13 +5,13 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
-add_executable(example_01
+add_executable(example_03
     main.cpp
 )
-target_include_directories(example_01
+target_include_directories(example_03
     PRIVATE ${CMAKE_SOURCE_DIR}/include
 )
-target_link_libraries(example_01
+target_link_libraries(example_03
     soralog::soralog
-    soralog::yaml
+    soralog::fallback
 )

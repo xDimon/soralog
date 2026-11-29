@@ -192,6 +192,27 @@ target_link_libraries(your_project PRIVATE soralog::soralog)
 
 ## Basic Usage
 
+### The Quickest Start
+
+```cpp
+#include <soralog/macro.hpp>
+#include <soralog/simple_logger.hpp>
+
+auto logger = soralog::simpleLogger();  // "main", INFO, to stdout
+SL_INFO(logger, "Hello, {}!", "world");
+```
+
+`simpleLogger(name, level, target)` needs no configuration; link
+`soralog::simple`. The target is `"stdout"`, `"stderr"` or the path of a
+file. Lines carry the place of a call made by a macro, and the console gets
+colors where they are seen. A name gives the same logger while it is in use,
+with the level and target of the first call. These loggers live in a logging
+system of their own, created on the first call and never destroyed, so that
+destructors of static objects can still log; its sinks are flushed at exit,
+and a line logged after that, by a destructor of a static object created
+before the first call or by a thread still running, may be lost. For groups,
+several sinks or a configuration in YAML, set up a `LoggingSystem` as below.
+
 ### Creating a Logger
 
 Before using any loggers, you must configure the logging system. The `LoggingSystem::configure()` method must be called, returning a `Configurator::Result` indicating success or failure.
@@ -449,17 +470,18 @@ limit exhausted frees the slots of the events taken.
 
 Soralog provides various examples demonstrating different use cases and configurations. Below is a list of available examples:
 
-1. **01-hello_world** – A minimal example that initializes a logger and writes a simple message.
-2. **02-manual** – Demonstrates programmatic configuration of logging without using a YAML config file.
-3. **03-with_config_file** – Shows how to configure Soralog using a YAML configuration file.
-4. **04-multi_config** – Chains configurators: a later one overrides settings of a group declared by an earlier one.
-5. **05-two_sinks** – Example of logging to two different sinks (e.g., console and file).
-6. **06-multisink** – Uses a multisink to send log messages to multiple destinations.
-7. **07-multisink_with_different_level** – Extends the multisink example by setting different log levels for different sinks.
-8. **08-logfile** – Logging to file with buffering and latency control.
-9. **09-logfile_rotate** – Logfile rotation using `logrotate`.
-10. **10-macros** – Macros beyond plain logging: `SL_ASSERT`, rate-limited logging.
-11. **99-most_features** – A comprehensive example showcasing most of Soralog’s features, including:
+1. **01-simple_logger** – A logger in one call, without configuration: `simpleLogger()`.
+2. **02-hello_world** – A minimal logging system configured by an inline YAML document, writing a simple message.
+3. **03-manual** – Demonstrates programmatic configuration of logging without using a YAML config file.
+4. **04-with_config_file** – Shows how to configure Soralog using a YAML configuration file, and the place of a call in the lines.
+5. **05-multi_config** – Chains configurators: a later one overrides settings of a group declared by an earlier one.
+6. **06-two_sinks** – Example of logging to two different sinks (e.g., console and file).
+7. **07-multisink** – Uses a multisink to send log messages to multiple destinations.
+8. **08-multisink_with_different_level** – Extends the multisink example by setting different log levels for different sinks.
+9. **09-logfile** – Logging to file with buffering and latency control.
+10. **10-logfile_rotate** – Logfile rotation using `logrotate`.
+11. **11-macros** – Macros beyond plain logging: `SL_ASSERT`, rate-limited logging.
+12. **99-most_features** – A comprehensive example showcasing most of Soralog’s features, including:
     - multi configurators
     - multisinks
     - per-sink log levels

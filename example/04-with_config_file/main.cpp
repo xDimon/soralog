@@ -27,9 +27,8 @@ int main() {
 
   // Create a YAML configurator that loads configuration from a file.
   // Path to the YAML file describing sinks and groups.
-  auto configurator =
-      std::make_shared<soralog::ConfiguratorFromYAML>(
-          std::filesystem::path("../../../example/03-with_config_file/logger.yml"));
+  auto configurator = std::make_shared<soralog::ConfiguratorFromYAML>(
+      std::filesystem::path("../../../example/04-with_config_file/logger.yml"));
 
   // Create the logging system with the YAML configurator.
   soralog::LoggingSystem log_system(configurator);

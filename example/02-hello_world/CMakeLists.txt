@@ -13,5 +13,5 @@ target_include_directories(example_02
 )
 target_link_libraries(example_02
     soralog::soralog
-    soralog::fallback
+    soralog::yaml
 )

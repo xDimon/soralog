@@ -19,5 +19,10 @@ if (NOT TARGET soralog::fallback)
     set_target_properties(soralog::fallback PROPERTIES
         INTERFACE_LINK_LIBRARIES soralog::fallback_configurator)
 endif ()
+if (NOT TARGET soralog::simple)
+    add_library(soralog::simple INTERFACE IMPORTED)
+    set_target_properties(soralog::simple PROPERTIES
+        INTERFACE_LINK_LIBRARIES soralog::simple_logger)
+endif ()
 
 check_required_components(soralog)

@@ -18,20 +18,12 @@
 #include <type_traits>
 #include <vector>
 
-#include <soralog/impl/sink_to_console.hpp>
-#include <soralog/logging_system.hpp>
 #include <soralog/macro.hpp>
+#include <soralog/simple_logger.hpp>
 
 int main() {
-  // Console output with colors, everything from the TRACE level up
-  soralog::LoggingSystem log_system;
-  log_system.makeSink<soralog::SinkToConsole>(
-      "console",
-      soralog::Level::TRACE,
-      soralog::SinkToConsole::Stream::STDOUT,
-      true);
-  log_system.makeGroup("main", {}, "console", soralog::Level::TRACE);
-  auto logger = log_system.getLogger("Macros", "main");
+  // To the console, everything from the TRACE level up
+  auto logger = soralog::simpleLogger("Macros", soralog::Level::TRACE);
 
   std::vector<int> queue{1, 2, 3};
 
