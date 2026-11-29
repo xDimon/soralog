@@ -45,11 +45,23 @@ namespace soralog {
     SinkToConsole &operator=(const SinkToConsole &) = delete;
 
     /**
+     * @brief Whether a console sink with automatic color writes colors.
+     *
+     * It does if its stream goes to a terminal and the NO_COLOR environment
+     * variable is not set or empty (https://no-color.org). Decided once, when
+     * the sink is constructed.
+     * @param is_terminal The stream of the sink goes to a terminal.
+     * @param no_color Value of NO_COLOR, nullptr if it is not set.
+     */
+    static bool useColor(bool is_terminal, const char *no_color) noexcept;
+
+    /**
      * @brief Constructs a console sink for logging.
      * @param name Name of the sink.
      * @param level Minimum logging level.
      * @param stream_type Target output stream (stdout or stderr).
-     * @param with_color Enables colored output if true.
+     * @param with_color Colored output: true - always, false - never, no
+     * value - automatic, see useColor(); false by default.
      * @param thread_info_type Optional thread info inclusion.
      * @param ring_capacity Optional capacity of a ring of the event queue,
      * in events: of the only ring, or of each ring with a ring per thread
@@ -65,7 +77,7 @@ namespace soralog {
     SinkToConsole(std::string name,
                   Level level,
                   Stream stream_type,
-                  bool with_color = false,
+                  std::optional<bool> with_color = false,
                   std::optional<ThreadInfoType> thread_info_type = {},
                   std::optional<size_t> ring_capacity = {},
                   std::optional<size_t> max_message_length = {},

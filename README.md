@@ -368,7 +368,13 @@ before the sinks with `source_location: true` are flushed.
 | Parameter | Type   | Required | Default  | Description                         |
 |-----------|--------|----------|----------|-------------------------------------|
 | `stream`  | string | No       | `stdout` | Output stream (`stdout`, `stderr`)  |
-| `color`   | bool   | No       | `false`  | Enables colored output              |
+| `color`   | bool or `auto` | No | `false`  | Colored output: `true` always, `false` never, `auto` where it is seen |
+
+With `color: auto` the sink writes colors if its stream goes to a terminal
+and the `NO_COLOR` environment variable is not set or empty
+(<https://no-color.org>): a pipe or a file gets plain text. It is decided
+once, when the sink is created. In code, the same is `std::nullopt` for the
+`with_color` parameter of `SinkToConsole`.
 
 On Windows a colored sink switches the console to the virtual terminal mode;
 if the console doesn't support it, the output goes without colors.

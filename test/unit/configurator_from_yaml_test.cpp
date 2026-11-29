@@ -88,3 +88,39 @@ TEST(ConfiguratorFromYamlTest, NonAsciiPaths) {
   std::error_code ec;
   std::filesystem::remove_all(dir, ec);
 }
+
+/**
+ * @test ColorValues
+ * @brief Tests the values of the property 'color' of a console sink.
+ *
+ * @given YAML configurations of a console sink with 'color' set to auto,
+ *        true, no and sometimes.
+ * @when The logging system is configured with each of them.
+ * @then The first three are accepted silently; 'sometimes' gives a warning.
+ */
+TEST(ConfiguratorFromYamlTest, ColorValues) {
+  for (std::string value : {"auto", "true", "no", "sometimes"}) {
+    std::string yaml = "sinks:\n"
+                       "  - name: console\n"
+                       "    type: console\n"
+                       "    color: "
+                     + value
+                     + "\n"
+                       "groups:\n"
+                       "  - name: main\n"
+                       "    sink: console\n"
+                       "    level: info\n";
+    LoggingSystem system(std::make_shared<ConfiguratorFromYAML>(yaml));
+    auto result = system.configure();
+    EXPECT_FALSE(result.has_error) << value << ": " << result.message;
+    if (value == "sometimes") {
+      EXPECT_TRUE(result.has_warning) << value;
+      EXPECT_NE(result.message.find("Property 'color' of sink node is not "
+                                    "true, false or auto"),
+                std::string::npos)
+          << result.message;
+    } else {
+      EXPECT_FALSE(result.has_warning) << value << ": " << result.message;
+    }
+  }
+}

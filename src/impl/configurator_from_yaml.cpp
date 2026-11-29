@@ -362,7 +362,7 @@ namespace soralog {
 
   void ConfiguratorFromYAML::Applicator::parseSinkToConsole(
       const std::string &name, const YAML::Node &sink_node) {
-    bool color = false;
+    std::optional<bool> color = false;  // No value: automatic
     Sink::ThreadInfoType thread_info_type = Sink::ThreadInfoType::NONE;
     SinkToConsole::Stream stream_type = SinkToConsole::Stream::STDOUT;
     std::optional<size_t> capacity;
@@ -374,12 +374,17 @@ namespace soralog {
     // Parse 'color' option
     auto color_node = sink_node["color"];
     if (color_node.IsDefined()) {
-      if (not color_node.IsScalar()) {
-        res.message += fmt::format(
-            "W:{}: Property 'color' of sink node is not true or false\n", id);
-        res.has_warning = true;
+      bool value = false;
+      if (color_node.IsScalar() and color_node.Scalar() == "auto") {
+        color.reset();
+      } else if (color_node.IsScalar()
+                 and YAML::convert<bool>::decode(color_node, value)) {
+        color = value;
       } else {
-        color = color_node.as<bool>();
+        res.message += fmt::format(
+            "W:{}: Property 'color' of sink node is not true, false or auto\n",
+            id);
+        res.has_warning = true;
       }
     }
 

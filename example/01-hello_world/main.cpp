@@ -28,7 +28,7 @@ int main() {
         sinks:                  # List of available logging sinks (outputs)
           - name: console       # Unique identifier for this sink
             type: console       # Sink type: 'console' means output to stdout or stderr
-            color: true         # Enables colored output using ANSI escape codes
+            color: auto         # Colors in a terminal, unless NO_COLOR is set
 
         groups:                 # Log groups define hierarchical loggers
           - name: main          # Root group handling logs

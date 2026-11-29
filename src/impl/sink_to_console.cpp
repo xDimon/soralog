@@ -8,6 +8,8 @@
 #include <soralog/impl/sink_to_console.hpp>
 
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <iostream>
 #include <string_view>
 #include <thread>
@@ -18,6 +20,10 @@
 
 #include <soralog/internals.hpp>
 
+#ifndef _WIN32
+#include <unistd.h>
+#endif
+
 #ifdef _WIN32
 // After soralog headers: windows.h defines macros named like Level values
 #ifndef NOMINMAX
@@ -26,6 +32,7 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
+#include <io.h>
 #include <windows.h>
 #undef ERROR
 #undef IGNORE
@@ -232,6 +239,17 @@ namespace soralog {
       }
     }
 
+    // The stream goes to a terminal
+    bool isTerminal(SinkToConsole::Stream stream_type) {
+      auto *file =
+          stream_type == SinkToConsole::Stream::STDERR ? stderr : stdout;
+#ifdef _WIN32
+      return _isatty(_fileno(file)) != 0;
+#else
+      return isatty(fileno(file)) != 0;
+#endif
+    }
+
     /**
      * @brief Makes the console show ANSI escape sequences as colors.
      *
@@ -261,10 +279,15 @@ namespace soralog {
 
   }  // namespace
 
+  bool SinkToConsole::useColor(bool is_terminal,
+                               const char *no_color) noexcept {
+    return is_terminal and (no_color == nullptr or *no_color == '\0');
+  }
+
   SinkToConsole::SinkToConsole(std::string name,
                                Level level,
                                Stream stream_type,
-                               bool with_color,
+                               std::optional<bool> with_color,
                                std::optional<ThreadInfoType> thread_info_type,
                                std::optional<size_t> ring_capacity,
                                std::optional<size_t> max_message_length,
@@ -285,8 +308,13 @@ namespace soralog {
         stream_(stream_type == Stream::STDERR
                     ? std::cerr
                     : std::cout),  // Selects output stream
-        // Enables or disables colored output
-        with_color_(with_color and enableColors(stream_type)),
+        // Enables or disables colored output; with no value, by the stream
+        // and NO_COLOR
+        with_color_(
+            with_color.value_or(useColor(
+                isTerminal(stream_type),
+                std::getenv("NO_COLOR")))  // NOLINT(concurrency-mt-unsafe)
+            and enableColors(stream_type)),
         buff_(max_buffer_size_) {  // Allocates buffer memory
     // If a nonzero latency is set, start a worker thread for async logging.
     if (latency_ != std::chrono::milliseconds::zero()) {

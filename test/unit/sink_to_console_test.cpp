@@ -8,9 +8,12 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <cstdlib>
 #include <iostream>
 #include <mutex>
+#include <optional>
 #include <set>
+#include <sstream>
 #include <streambuf>
 #include <string>
 #include <string_view>
@@ -366,4 +369,82 @@ TEST_F(SinkToConsoleTest, FlushPushesStreamOut) {
   EXPECT_GT(rounds, 0u);
   EXPECT_EQ(not_written, 0u) << "of " << rounds;
   EXPECT_EQ(not_flushed, 0u) << "of " << rounds;
+}
+
+/**
+ * @test UseColor
+ * @brief Tests the decision of automatic color.
+ *
+ * @given Each combination of a terminal or not and of NO_COLOR.
+ * @when useColor() decides.
+ * @then Colors go to a terminal only, and only while NO_COLOR is not set or
+ *       empty.
+ */
+TEST(SinkToConsoleColorTest, UseColor) {
+  EXPECT_TRUE(SinkToConsole::useColor(true, nullptr));
+  EXPECT_TRUE(SinkToConsole::useColor(true, ""));
+  EXPECT_FALSE(SinkToConsole::useColor(true, "1"));
+  EXPECT_FALSE(SinkToConsole::useColor(false, nullptr));
+  EXPECT_FALSE(SinkToConsole::useColor(false, "1"));
+}
+
+namespace {
+  /// Lines a console sink writes to stdout with the given color setting
+  std::string consoleOutput(std::optional<bool> color) {
+    std::stringstream out;
+    auto *const stdout_buffer = std::cout.rdbuf(out.rdbuf());
+    {
+      SinkToConsole sink("console",
+                         Level::TRACE,
+                         SinkToConsole::Stream::STDOUT,
+                         color,
+                         Sink::ThreadInfoType::NONE,
+                         16,
+                         128,
+                         16384,
+                         0);
+      sink.push("logger", Level::INFO, "message");
+      sink.flush();
+    }
+    std::cout.rdbuf(stdout_buffer);
+    return out.str();
+  }
+}  // namespace
+
+/**
+ * @test AutoColor
+ * @brief Tests the settings of color of a console sink.
+ *
+ * @given NO_COLOR set, then NO_COLOR as it was.
+ * @when A line is written with color always, never and automatic.
+ * @then "Always" writes escape codes whatever NO_COLOR is; "never" writes
+ *       none; "automatic" writes none with NO_COLOR set.
+ */
+TEST(SinkToConsoleColorTest, AutoColor) {
+  const auto *saved = std::getenv("NO_COLOR");  // NOLINT(concurrency-mt-unsafe)
+  std::optional<std::string> previous;
+  if (saved != nullptr) {
+    previous = saved;
+  }
+#ifdef _WIN32
+  _putenv_s("NO_COLOR", "1");
+#else
+  setenv("NO_COLOR", "1", 1);  // NOLINT(concurrency-mt-unsafe)
+#endif
+
+  EXPECT_NE(consoleOutput(true).find('\x1b'), std::string::npos);
+  EXPECT_EQ(consoleOutput(false).find('\x1b'), std::string::npos);
+  auto automatic = consoleOutput(std::nullopt);
+  EXPECT_EQ(automatic.find('\x1b'), std::string::npos) << automatic;
+  EXPECT_NE(automatic.find("logger  message"), std::string::npos) << automatic;
+
+#ifdef _WIN32
+  _putenv_s("NO_COLOR", previous ? previous->c_str() : "");
+#else
+  if (previous) {
+    setenv("NO_COLOR", previous->c_str(), 1);  // NOLINT(concurrency-mt-unsafe)
+  } else {
+    unsetenv("NO_COLOR");  // NOLINT(concurrency-mt-unsafe)
+  }
+#endif
 }
