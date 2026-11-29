@@ -150,6 +150,7 @@ Soralog uses CMake as its build system and supports different configurations thr
 - `EVENTLOG_SINK` (default: `ON` on Windows, `OFF` elsewhere) – Build the Windows Event Log sink; available on Windows only.
 - `BUILD_BENCHMARKS` (default: `OFF`) – Build the benchmark of the event buffer and sinks.
 - `BUILD_BENCHMARK_COMPARE` (default: `OFF`) – Build the comparison with other loggers (spdlog, quill); needs vcpkg, implies `BUILD_BENCHMARKS`.
+- `SORALOG_FMT_HEADER_ONLY` (default: `OFF`) – Use the header-only fmt (`fmt::fmt-header-only`) instead of the compiled library, see below.
 - `ASAN`, `LSAN`, `MSAN`, `TSAN`, `UBSAN` (default: `OFF`) – Enable sanitizers.
 
 The preprocessor macro `SORALOG_RING_PER_THREAD` (default: `1` on 64-bit ARM,
@@ -158,6 +159,23 @@ logging into a sink, or one ring shared by all of them. It is not a CMake
 option, and it changes the layout of `Sink`: the library and every program
 that includes its headers must be built with the same value, for example
 `-DCMAKE_CXX_FLAGS=-DSORALOG_RING_PER_THREAD=0` for both.
+
+With `SORALOG_FMT_HEADER_ONLY` the libraries link `fmt::fmt-header-only`,
+which passes `FMT_HEADER_ONLY` to every target linked with them. fmt is then
+compiled into each of them and into each shared library, and every file
+that includes the soralog headers takes longer to build. The header-only fmt
+is also used when fmt has no compiled target, as with Conan's
+`fmt/*:header_only`. A program must not mix the two: code that uses fmt
+itself links the target soralog is built with, which `find_package(soralog)`
+gives as `SORALOG_FMT_TARGET`.
+
+The header-only fmt makes logging no faster. On an Apple M4 Max with clang 23
+and on an AMD Ryzen 7 5800H with g++ 13 the throughput and the latencies of
+the comparison suite stayed within the spread of its runs, and with g++ a
+call through `SL_INFO` with three arguments took 6% longer in one thread.
+Each file that includes the soralog headers compiled about 0.45 s longer
+with clang. The option is there for packages that provide the header-only
+fmt only.
 
 ### Supported Package Managers
 

@@ -26,6 +26,24 @@ else ()
 endif ()
 
 reg_dependency(fmt)
+# The compiled fmt unless the header-only one is asked for, or is the only one
+# there, as with Conan's fmt/*:header_only. fmt::fmt-header-only passes
+# FMT_HEADER_ONLY to the consumers: a program must not mix the two
+if (SORALOG_FMT_HEADER_ONLY)
+    if (NOT TARGET fmt::fmt-header-only)
+        message(FATAL_ERROR
+            "SORALOG_FMT_HEADER_ONLY is ON, but fmt has no target fmt::fmt-header-only")
+    endif ()
+    set(SORALOG_FMT_TARGET fmt::fmt-header-only)
+elseif (TARGET fmt::fmt)
+    set(SORALOG_FMT_TARGET fmt::fmt)
+elseif (TARGET fmt::fmt-header-only)
+    message(STATUS "fmt has no compiled target fmt::fmt: header-only fmt is used")
+    set(SORALOG_FMT_TARGET fmt::fmt-header-only)
+else ()
+    message(FATAL_ERROR "fmt has neither fmt::fmt nor fmt::fmt-header-only")
+endif ()
+message(STATUS "fmt target: ${SORALOG_FMT_TARGET}")
 
 # Portable thread linking: -pthread where needed, nothing where libc has it
 set(THREADS_PREFER_PTHREAD_FLAG ON)

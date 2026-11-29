@@ -121,14 +121,14 @@ addtest(macros_test
     macros_test.cpp
     )
 target_link_libraries(macros_test
-    fmt::fmt
+    ${SORALOG_FMT_TARGET}
     )
 
 addtest(rate_limit_test
     rate_limit_test.cpp
     )
 target_link_libraries(rate_limit_test
-    fmt::fmt
+    ${SORALOG_FMT_TARGET}
     )
 
 addtest(simple_logger_test
@@ -162,14 +162,14 @@ target_link_libraries(util_test
 set(format_check_cases
     MISSING_ARGUMENT WRONG_TYPE UNCLOSED_BRACE ASSERT_MESSAGE RATE_LIMITED)
 add_library(format_check_unchecked OBJECT format_check_fail.cpp)
-target_link_libraries(format_check_unchecked fmt::fmt)
+target_link_libraries(format_check_unchecked ${SORALOG_FMT_TARGET})
 target_compile_definitions(format_check_unchecked PRIVATE SORALOG_NO_FORMAT_CHECK)
 foreach (case IN LISTS format_check_cases)
   target_compile_definitions(format_check_unchecked PRIVATE FORMAT_CHECK_CASE_${case})
   string(TOLOWER ${case} case_name)
   set(target format_check_fails_${case_name})
   add_library(${target} OBJECT EXCLUDE_FROM_ALL format_check_fail.cpp)
-  target_link_libraries(${target} fmt::fmt)
+  target_link_libraries(${target} ${SORALOG_FMT_TARGET})
   target_compile_definitions(${target} PRIVATE FORMAT_CHECK_CASE_${case})
   add_test(
       NAME ${target}

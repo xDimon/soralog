@@ -28,7 +28,7 @@ add_library(sink
     )
 target_link_libraries(sink
     PUBLIC
-        fmt::fmt
+        ${SORALOG_FMT_TARGET}
     PRIVATE
         Threads::Threads
     )

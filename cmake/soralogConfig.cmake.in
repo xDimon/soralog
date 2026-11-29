@@ -4,6 +4,9 @@ include(CMakeFindDependencyMacro)
 set(THREADS_PREFER_PTHREAD_FLAG ON)
 find_dependency(Threads)
 find_dependency(fmt CONFIG)
+# The fmt target soralog is built with: code of the same program that uses fmt
+# itself links the same one
+set(SORALOG_FMT_TARGET @SORALOG_FMT_TARGET@)
 find_dependency(yaml-cpp CONFIG)
 
 include("${CMAKE_CURRENT_LIST_DIR}/soralogTargets.cmake")

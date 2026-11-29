@@ -22,6 +22,10 @@ option(MSAN         "Enable memory sanitizer"                     OFF)
 option(TSAN         "Enable thread sanitizer"                     OFF)
 option(UBSAN        "Enable UB sanitizer"                         OFF)
 
+# The compiled fmt by default; the header-only one passes FMT_HEADER_ONLY to
+# the consumers, and a program must not mix the two
+option(SORALOG_FMT_HEADER_ONLY "Use the header-only fmt (fmt::fmt-header-only)" OFF)
+
 if (COVERAGE)
     set(BUILD_TESTS ON) # tests are needed to generate coverage info
 endif ()
