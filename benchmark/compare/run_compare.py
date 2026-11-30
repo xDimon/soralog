@@ -9,7 +9,7 @@
 """Runs the logger comparison and builds reports.
 
   run_compare.py run --build-dir BUILD --out DIR [--suite standard|quick]
-                     [--loggers soralog,spdlog-async,spdlog-sync,quill]
+                     [--loggers soralog,spdlog-async,spdlog-sync,quill,...]
                      [--repeat N] [--sink-dir DIR]
       Runs every scenario of the suite for every logger, writes
       DIR/platform.json, DIR/results.csv, DIR/raw.txt and DIR/report.md.
@@ -39,6 +39,9 @@ LOGGERS = {
     "spdlog-async": ("compare_spdlog", ["--mode", "async"]),
     "spdlog-sync": ("compare_spdlog", ["--mode", "sync"]),
     "quill": ("compare_quill", []),
+    "bqlog": ("compare_bqlog", []),
+    "fmtlog": ("compare_fmtlog", []),
+    "boost.log": ("compare_boost_log", []),
 }
 
 # How each adapter maps the common settings; see the adapters' sources
@@ -58,6 +61,24 @@ SETTINGS = {
              "minimal flush interval, which is not an upper bound: idle, the "
              "backend flushes sooner, under steady load it may flush later; "
              "`capacity` and message limit do not apply.",
+    "bqlog": "async log object, its buffer of the default size (64 KiB), "
+             "policy `block`; text file appender; BqLog's worker thread "
+             "formats and writes; latency mapped to the longest idle sleep of "
+             "the worker (`worker_interval_ms`), which a filling buffer cuts "
+             "short; fixed line layout with milliseconds and no logger name; "
+             "`capacity` and message limit do not apply.",
+    "fmtlog": "queue per producer of 1 MiB (compile-time), blocking "
+              "(`FMTLOG_BLOCK=1`); one polling thread, as fmtlog's "
+              "`startPollingThread`, formats and writes, polling every 500 µs "
+              "when idle (quill's idle sleep), without sleeping under load; "
+              "latency mapped to the flush delay; `capacity` and message "
+              "limit do not apply.",
+    "boost.log": "`severity_logger_mt` shared by the producers, which build "
+                 "the record; `asynchronous_sink` with a `bounded_fifo_queue` "
+                 "of 2048 records (compile-time) and `block_on_overflow`; its "
+                 "feeding thread formats and writes to an `ofstream`; latency "
+                 "mapped to a periodic flush; `capacity` and message limit do "
+                 "not apply.",
 }
 
 # Scenario: label, arguments; every run also gets --sink-path, --csv, --label
@@ -82,9 +103,10 @@ SUITES = {
          ["--threads", "2", "--rate", "100000", "--burst", "4096",
           "--duration", "3", "--delivery"]),
     ] + [
-        # The same bound on the delay for all: a short latency is below what
-        # the buffers of every logger would hold back, so delivery evens out
-        # and the cost of keeping the log that fresh is compared
+        # The same bound on the delay for all: at 1 ms it is below what the
+        # buffers of every logger would hold back, so delivery evens out and
+        # the cost of keeping the log that fresh is compared; at 10 ms it
+        # holds back soralog only
         scenario
         for latency in ("10", "1")
         for scenario in (
@@ -244,6 +266,15 @@ def describe_platform(build_dir, sink_dir):
     info["compiler"] = (command([compiler.group(1), "--version"])
                         .splitlines() or [""])[0] if compiler else ""
     info["build_type"] = build_type.group(1) if build_type else ""
+    # The fmt package the build found; a logger bundling its own copy of
+    # fmt is not covered
+    fmt_dir = re.search(r"^fmt_DIR:\w+=(.+)$", text, re.M)
+    config = (Path(fmt_dir.group(1)) / "fmt-config-version.cmake"
+              if fmt_dir else None)
+    version = (re.search(r'^set\(PACKAGE_VERSION "([^"]+)"\)',
+                         config.read_text(), re.M)
+               if config and config.exists() else None)
+    info["fmt_version"] = version.group(1) if version else ""
 
     source = Path(__file__).resolve().parents[2]
     revision = command(["git", "-C", str(source), "rev-parse", "--short",
@@ -338,7 +369,19 @@ def platform_title(info):
     return f"{info.get('cpu', '?')}, {info.get('os', '?')}"
 
 
-def platform_lines(info):
+def versions_line(info, rows):
+    """Versions of the measured loggers, as their executables reported them,
+    and of the fmt package of the build."""
+    # The modes of one library (spdlog-async, spdlog-sync) share its version
+    loggers = dict.fromkeys((r["logger"].split("-")[0], r["version"])
+                            for r in rows)
+    text = ", ".join(f"{name} {version}" for name, version in loggers)
+    if info.get("fmt_version"):
+        text += f"; fmt {info['fmt_version']}"
+    return f"- Versions: {text}"
+
+
+def platform_lines(info, rows):
     fs = info.get("file_system", {})
     disk = fs.get("type", "")
     if fs.get("solid_state") == "Yes":
@@ -346,6 +389,7 @@ def platform_lines(info):
     elif fs.get("solid_state") == "No":
         disk += ", rotational disk"
     return [
+        versions_line(info, rows),
         f"- CPU: {info.get('cpu', '')}, {info.get('arch', '')}, "
         f"cores: {info.get('cores', '')}",
         f"- Memory: {info.get('memory_gb', '')} GB",
@@ -553,7 +597,7 @@ def settings_report(platforms):
              "latency 1000 ms, 64-byte messages. Times in µs, columns as in "
              "the comparison report; see `docs/benchmark/README.md`.", ""]
     for info, rows in platforms:
-        lines += [f"## {platform_title(info)}", ""] + platform_lines(info)
+        lines += [f"## {platform_title(info)}", ""] + platform_lines(info, rows)
         lines.append("")
         lines += settings_tables(rows)
     return "\n".join(lines)
@@ -578,7 +622,7 @@ def build_report(directories):
     lines += [f"- **{name}**: {text}" for name, text in SETTINGS.items()]
     lines.append("")
     for info, rows in platforms:
-        lines += [f"## {platform_title(info)}", ""] + platform_lines(info)
+        lines += [f"## {platform_title(info)}", ""] + platform_lines(info, rows)
         lines.append("")
         if len(platforms) == 1:
             lines += summary(platforms)

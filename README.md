@@ -150,7 +150,7 @@ Soralog uses CMake as its build system and supports different configurations thr
 - `SYSLOG_SINK` (default: `ON`, `OFF` on Windows) – Build the syslog sink; not available on Windows.
 - `EVENTLOG_SINK` (default: `ON` on Windows, `OFF` elsewhere) – Build the Windows Event Log sink; available on Windows only.
 - `BUILD_BENCHMARKS` (default: `OFF`) – Build the benchmark of the event buffer and sinks.
-- `BUILD_BENCHMARK_COMPARE` (default: `OFF`) – Build the comparison with other loggers (spdlog, quill); needs vcpkg, implies `BUILD_BENCHMARKS`.
+- `BUILD_BENCHMARK_COMPARE` (default: `OFF`) – Build the comparison with other loggers (spdlog, quill, BqLog, fmtlog, Boost.Log); needs vcpkg, implies `BUILD_BENCHMARKS`.
 - `SORALOG_FMT_HEADER_ONLY` (default: `OFF`) – Use the header-only fmt (`fmt::fmt-header-only`) instead of the compiled library, see below.
 - `ASAN`, `LSAN`, `MSAN`, `TSAN`, `UBSAN` (default: `OFF`) – Enable a sanitizer; set one at a time: of several, only the first in this list takes effect.
 

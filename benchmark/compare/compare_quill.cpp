@@ -33,7 +33,8 @@ namespace {
 
   constexpr size_t kQueueBytes = 128u * 1024u;  // quill default
 
-  struct FrontendOptions {
+  // Derived: quill 14 requires it, and options it adds keep their defaults
+  struct FrontendOptions : quill::FrontendOptions {
     static constexpr quill::QueueType queue_type =
         quill::QueueType::BoundedBlocking;
     static constexpr size_t initial_queue_capacity = kQueueBytes;

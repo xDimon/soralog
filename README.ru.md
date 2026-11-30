@@ -162,7 +162,7 @@ Soralog нужны компилятор C++20 и:
 - `BUILD_BENCHMARKS` (по умолчанию `OFF`): бенчмарк буфера событий
   и синков.
 - `BUILD_BENCHMARK_COMPARE` (по умолчанию `OFF`): сравнение с другими
-  библиотеками (spdlog, quill); работает только с vcpkg
+  библиотеками (spdlog, quill, BqLog, fmtlog, Boost.Log); работает только с vcpkg
   и включает `BUILD_BENCHMARKS`.
 - `SORALOG_FMT_HEADER_ONLY` (по умолчанию `OFF`): header-only fmt
   (`fmt::fmt-header-only`) вместо собранной библиотеки, см. ниже.

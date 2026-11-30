@@ -104,7 +104,11 @@ Make the comparison fair:
 
 Existing adapters to copy from: `compare_spdlog.cpp` (a synchronous and an
 asynchronous mode, a flush that waits), `compare_quill.cpp` (a singleton
-backend, compile-time queue options).
+backend, compile-time queue options), `compare_bqlog.cpp` (a logger that
+names its files itself: a symbolic link at the runner's path),
+`compare_fmtlog.cpp` (a logger fetched with `FetchContent`, without version
+macros, with a polling thread of its own), `compare_boost_log.cpp` (an
+asynchronous sink with a compile-time queue).
 
 ## 3. Register it
 
@@ -118,7 +122,11 @@ target_link_libraries(compare_<name> <your-logger-target>)
 
 In `benchmark/compare/run_compare.py`, add the executable to `LOGGERS`
 (with extra arguments, if it has modes) and the description of the mapped
-settings to `SETTINGS`.
+settings to `SETTINGS`. The key in `LOGGERS` must be the name the
+executable passes to `run()`: the report orders the rows by it. The line of
+versions in the report takes the name up to the first `-` as the library,
+so the modes of one library (`spdlog-async`, `spdlog-sync`) share one
+entry.
 
 ## 4. Check it before measuring
 

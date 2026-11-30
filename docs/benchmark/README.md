@@ -131,8 +131,11 @@ generator, with the same options, output table and CSV:
 |---|---|---|
 | `compare_soralog` | soralog | `Logger` → `SinkToFile`, configured through `LoggingSystem` as an application would |
 | `compare_spdlog --mode async` | spdlog | `async_logger`, one worker, queue of `capacity` messages, overflow policy `block` |
-| `compare_spdlog --mode sync` | spdlog | synchronous logger: the writer formats and writes the file under the sink mutex; the baseline of not having a background thread at all |
+| `compare_spdlog --mode sync` | spdlog | synchronous logger: the writer formats and writes the file under the sink mutex; the baseline of no background worker: only the adapter's periodic flush thread runs in the background |
 | `compare_quill` | quill | per-thread queue, bounded and blocking, 128 KiB (a compile-time option of quill); the backend thread formats and writes |
+| `compare_bqlog` | BqLog | async log object, its buffer of the default size (64 KiB) blocking when full, a text file appender; BqLog's worker thread formats and writes |
+| `compare_fmtlog` | fmtlog | per-thread queue of 1 MiB (a compile-time option), blocking (`FMTLOG_BLOCK=1`); one polling thread, as fmtlog's `startPollingThread`, formats and writes, polling every 500 µs when idle, as quill's backend sleeps |
+| `compare_boost_log` | Boost.Log | `severity_logger_mt` shared by the writers, which build the record; `asynchronous_sink` with a bounded queue of 2048 records (a compile-time option) blocking when full; its feeding thread formats and writes |
 
 The rules that keep the comparison fair:
 
@@ -140,17 +143,24 @@ The rules that keep the comparison fair:
   its queue is full; the output check would catch a logger that drops.
 - **Same line.** The line layout of every logger is set to that of soralog
   (`YY.MM.DD HH:MM:SS.uuuuuu  LEVEL     name  message`); B/line confirms it.
+  BqLog is the exception: its layout is fixed (time in milliseconds with the
+  time zone, thread id, level, no logger name), 114 B/line against 112.
 - **Same file sink semantics.** Lines are buffered and written in batches; a
   flush makes them readable. No logger calls fsync.
 - **Settings mapped where they exist, documented where they don't.** The
-  latency maps to a periodic flush in spdlog (done by the adapter, like
-  `spdlog::flush_every`) and to the minimal flush interval of quill's
-  backend. Queue capacity has no runtime equivalent in quill. Message length
-  limit exists only in soralog. Each executable prints how it mapped the
-  settings.
-- **Where the work goes is visible.** quill formats on its backend thread,
-  so its logging call is cheap but its backend works more; spdlog-sync does
-  everything in the writer. Read push together with bg CPU and throughput.
+  latency maps to a periodic flush in spdlog and Boost.Log (done by the
+  adapter, like `spdlog::flush_every`), to the minimal flush interval of
+  quill's backend, to the longest idle sleep of BqLog's worker
+  (`worker_interval_ms`, cut short when a buffer fills past half) and to the
+  flush delay of fmtlog. Queue capacity has no runtime equivalent in quill,
+  fmtlog and Boost.Log (a compile-time option) or in BqLog (a buffer in
+  bytes). Message length limit exists only in soralog. Each executable prints
+  how it mapped the settings.
+- **Where the work goes is visible.** quill, BqLog and fmtlog format on
+  their background thread, so their logging call is cheap but the background
+  works more; Boost.Log builds the record in the writer and formats it on the
+  feeding thread; spdlog-sync does everything in the writer but the periodic
+  flush. Read push together with bg CPU and throughput.
 
 The latency is an upper bound only: below it, how soon a line reaches the
 file depends on the buffers of each logger. With the default 1000 ms the
@@ -163,8 +173,15 @@ throughput and CPU. For quill the latency is the minimal interval between
 flushes rather than a bound: idle, its backend flushes sooner, under steady
 load it may flush later; the delivery columns show what it does.
 
-Versions come from the vcpkg baseline of the project and are recorded in
-every result row.
+Versions come from the vcpkg baseline of the project; it has quill 13.1.0
+and BqLog 2.8.3, and the comparison uses quill 14.0.0 and BqLog 2.8.4,
+built from their release tags. fmtlog is not in vcpkg:
+`benchmark/compare/CMakeLists.txt` fetches its release 2.3.0 and the fmt
+11.1.3 it bundles as a git submodule, which the archive of the tag lacks.
+Each executable records the version of its logger in every result row, and
+the report lists them at the top of each platform, with the version of the
+fmt package the build found; a logger that bundles its own copy of fmt is
+not covered by it.
 
 To add another logger, see [Adding a logger](adding-a-logger.md).
 
@@ -193,7 +210,7 @@ directory gets:
 
 | File | Content |
 |---|---|
-| `platform.json` | CPU, cores, memory, OS, file system, compiler, soralog revision; nothing identifying the machine |
+| `platform.json` | CPU, cores, memory, OS, file system, compiler, fmt version, soralog revision; nothing identifying the machine |
 | `results.csv` | one row per scenario, logger and number of writers |
 | `raw.txt` | the printed tables, as the executables wrote them |
 | `report.md` | tables comparing the loggers per scenario |

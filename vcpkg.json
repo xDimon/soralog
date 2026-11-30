@@ -16,7 +16,9 @@
       "description": "Comparison of soralog with other loggers in benchmarks",
       "dependencies": [
         "spdlog",
-        "quill"
+        "quill",
+        "bqlog",
+        "boost-log"
       ]
     }
   }
