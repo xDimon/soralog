@@ -31,24 +31,29 @@ Soralog is a high-performance, flexible logging library designed for C++ applica
 
 ### Performance
 
-Measured against spdlog and quill under the same load, with the same line
-layout and nobody dropping events
+Measured against spdlog, quill, BqLog, fmtlog and Boost.Log under the same
+load, with the same line layout (BqLog's is fixed) and nobody dropping events
 ([method](docs/benchmark/README.md),
 [full results](docs/benchmark/results/apple-m4-max-macos-27.2/report.md);
 Apple M4 Max):
 
-- **Highest throughput.** From one thread Soralog writes 16 M events/s,
-  about 3× quill and 3.5–4.5× spdlog; from 4 threads it writes 10.6 M, where
-  quill does 4.6 M and spdlog 1.4–1.9 M.
+- **Highest throughput from several threads.** From one thread Soralog
+  writes 16.8 M events/s, about 1.5× quill and 3.8–4.8× spdlog; only BqLog
+  writes more, 18.6 M, its call only copying the arguments for its worker
+  to format. From 4 threads Soralog writes 29 M, where BqLog does 21.3 M,
+  quill 11.4 M, fmtlog 6.7 M, spdlog 1.3–1.9 M and Boost.Log 0.9 M; with
+  1000-byte messages 8.2 M against 3.9 M for BqLog.
 - **Cheap logging calls.** At a steady 100,000 events/s a call takes 0.04 µs
-  at the median and stays under 0.3 µs at p99.9; spdlog has tails
-  of 2–12 µs.
+  at the median and stays under 0.3 µs at p99.9 from one thread and 0.6 µs
+  from four; BqLog has tails of 1.5–3.3 µs, spdlog and Boost.Log of 7–19 µs.
 - **Little CPU in the background.** At 100,000 events/s the worker takes
-  under 1% of a core, against ~6% for quill's backend and ~23% for spdlog's async
-  worker.
+  under 1% of a core, as BqLog's does, against 2–3% for the threads of quill
+  and fmtlog and 24–31% for spdlog's async worker and Boost.Log's feeding
+  thread; at 1,000,000 events/s it takes 12%, against 6% for BqLog, 15% for
+  fmtlog, 34% for quill, 63% for spdlog and 82% for Boost.Log.
 - **Freshness is a setting.** How fresh the file is depends on `latency`:
-  with 1–10 ms lines reach the file within ~1.6–15 ms, and the calls cost
-  the same ([how settings affect
+  with 1–10 ms lines reach the file within ~1.6–13 ms, and calls cost the
+  same ([how settings affect
   performance](docs/benchmark/soralog-settings.md)).
 - **Bounded memory.** The event queue of a file sink takes 2.25 MiB by
   default (2.5 MiB with Apple clang), allocated with the sink. On 64-bit ARM that is one ring for each
@@ -82,22 +87,30 @@ Apple M4 Max):
 Soralog fits best where an application logs a lot from a few threads and
 must not slow down for it: servers, network nodes, processing pipelines,
 anything where logging sits on the hot path. There its throughput is
-higher and its background load lower than those of spdlog and quill, and
-the levels and sinks of its groups can be changed while it runs.
+higher and its background load lower than those of spdlog, quill, fmtlog
+and Boost.Log, and the levels and sinks of its groups can be changed while
+it runs.
 
-Look at the alternatives in three cases.
+Look at the alternatives in four cases.
 
-1. **Many threads log at saturation.** quill keeps a queue per thread: with
-   4 threads its calls stay at ~0.13 µs at p99.9, while Soralog's reach
-   ~2 µs, and with 8 threads 1.6 µs against 31 µs, at about the same
-   throughput (4.4 M and 4.8 M events/s).
+1. **Many threads log at saturation, and the tail of a call matters more
+   than throughput.** With 4 threads quill's calls stay at ~0.2 µs at
+   p99.9, while Soralog's reach ~2 µs, and with 8 threads 1.6 µs against
+   10 µs, though Soralog writes 2.3–2.6× more events meanwhile (29.2 M and
+   24.4 M events/s against 11.4 M and 10.6 M).
 2. **Lines must reach the file within a millisecond without any tuning.**
    spdlog's small stdio buffer delivers them in ~0.5 ms at 100,000 events/s,
    paid for with microsecond tails in the calls. Soralog needs `latency: 1`
-   for that.
+   for about that: ~0.6–0.8 ms at the median, 1.2–1.6 ms at p99.
 3. **A custom line layout or ready-made sinks for every case are needed**,
    such as rotation by size or date or network output: spdlog has more of
    them.
+4. **One thread logs at saturation on Apple silicon.** BqLog writes 11%
+   more there (18.6 M events/s against 16.8 M) and its worker takes 6% of a
+   core at 1,000,000 events/s against 12%, for a fixed line layout with
+   millisecond time, lines held ~7 ms in its write cache at 100,000
+   events/s even with a latency of 1 ms, and call tails of 1.5–3.3 µs. On
+   the AMD Ryzen Soralog is ahead there too (9.3 M against 7.2 M).
 
 ## Performance
 
@@ -109,17 +122,17 @@ internal SSD, Homebrew clang 23. Median of 3 runs of 1,000,000 events each.
 
 | Writer threads | Throughput, events/s | `push` p50 | `push` p99 | `push` p99.9 |
 |---:|---:|---:|---:|---:|
-| 1 | 16.1 M | < 0.05 µs | 0.09 µs | 0.13 µs |
-| 2 | 11.9 M | 0.13 µs | 0.26 µs | 0.30 µs |
-| 4 | 10.6 M (10.5–11.3 M) | 0.30 µs | 1.2 µs | 1.9 µs |
-| 8 | 4.8 M | 0.74 µs | 14 µs | 31 µs |
+| 1 | 16.8 M | < 0.05 µs | 0.09 µs | 0.17 µs |
+| 2 | 20.9 M (20.8–23.0 M) | < 0.05 µs | 0.13 µs | 0.17 µs |
+| 4 | 29.2 M | 0.08 µs | 0.21 µs | 2.0 µs |
+| 8 | 24.4 M | 0.13 µs | 4.9 µs | 9.7 µs |
 
-Throughput here is the saturation point. Writers log as fast as they can,
-the sink worker is busy writing the file all the time, and past that point
-writers wait for room in the buffer.
+Throughput here is the saturation point. Writers log as fast as they can:
+one writer is limited by its own formatting, more writers by the sink worker
+writing the file, and past that point writers wait for room in the queue.
 
 At a steady 100,000 events/s the worker takes under 1% of a core, and
-`push` stays at p99.9 below 0.3 µs with 1 thread or 1.3 µs with 4. Events
+`push` stays at p99.9 below 0.3 µs with 1 thread or 0.6 µs with 4. Events
 reach the file within 20 ms: at this load the worker is woken by the
 buffer filling up, before the latency timer fires.
 
@@ -180,7 +193,9 @@ fmt only.
 
 ### Supported Package Managers
 
-Soralog supports dependency management via `hunter` and `vcpkg`, or takes dependencies already installed (`PACKAGE_MANAGER=none`). By default, `hunter` is used unless a `vcpkg` toolchain file is detected.
+Soralog is available as the package `soralog` in Hunter, vcpkg, xmake and Conan.
+
+When built from source, Soralog takes its dependencies via `hunter` or `vcpkg`, or uses those already installed (`PACKAGE_MANAGER=none`). By default, `hunter` is used unless a `vcpkg` toolchain file is detected.
 
 ```sh
 git clone https://github.com/xDimon/soralog.git

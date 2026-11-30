@@ -162,14 +162,19 @@ The rules that keep the comparison fair:
   feeding thread; spdlog-sync does everything in the writer but the periodic
   flush. Read push together with bg CPU and throughput.
 
-The latency is an upper bound only: below it, how soon a line reaches the
+The latency is only a bound: below it, how soon a line reaches the
 file depends on the buffers of each logger. With the default 1000 ms the
 loggers keep the same promise but deliver very differently: soralog waits
 for its queue to fill up to 80%, spdlog for its stdio buffer of a few
-kilobytes. The `latency-10ms-*` and `latency-1ms-*` scenarios set a bound
-below what any of the buffers would hold back, so delivery evens out and
-the price of keeping the log that fresh is compared: the logging call,
-throughput and CPU. For quill the latency is the minimal interval between
+kilobytes. The `latency-1ms-*` scenarios set a bound below what
+any of the buffers would hold back, so delivery evens out (0.5–2 ms at
+p99) and the price of keeping the log that fresh is compared: the logging
+call, throughput and CPU. BqLog is the exception: its file appender keeps
+lines in its write cache, and at 100,000 events/s they arrive within
+6–7.3 ms at p99 even at 1 ms, which only sets how long its worker may
+sleep. At 10 ms (`latency-10ms-*`) only soralog is held by the bound
+(10.5–12.6 ms at p99); the other loggers deliver as they do at 1000 ms.
+For quill the latency is the minimal interval between
 flushes rather than a bound: idle, its backend flushes sooner, under steady
 load it may flush later; the delivery columns show what it does.
 
@@ -247,15 +252,17 @@ idle machine and add the output directory under `docs/benchmark/results`.
 - **Page cache, not the disk.** No logger syncs the file, so the numbers are
   for writing into the page cache. A long run may hit the writeback of
   dirty pages, which shows up as rare long stalls.
-- **Throughput bound by the file.** In the closed-loop scenarios soralog is
-  limited by its worker writing the file, at gigabytes per second, and its
-  throughput varies between runs much more than that of a logger limited by
-  formatting or its queue. On the Apple M4 Max, single-writer throughput
-  with 1000-byte messages was 6.3–7.9 M events/s over the repeats of the
-  comparison suite, but 3.4–6.6 M over those of the settings suite, and an
-  earlier run had a median of 4.4 M with an 83% spread. The cause is not
-  established yet; the report shows the min–max range next to every median
-  so that such rows are visible.
+- **Throughput bound by the file.** In the closed-loop scenarios with
+  several writers or long messages soralog is limited by its sink writing
+  the file, at gigabytes per second, and its throughput varies between runs
+  much more than that of a logger limited by formatting or its queue. On the
+  Apple M4 Max, single-writer throughput with 1000-byte messages was 6.7–8.3
+  M events/s over the repeats of the comparison suite and 8.5–9.1 M over
+  those of the settings suite, run hours apart; earlier runs gave 3.4–7.9
+  M. The cause is not established yet; the report shows the min–max range
+  next to every median so that such rows are visible. On the AMD Ryzen 7
+  5800H the same rows agree within a few percent: writing into the page
+  cache is the limit there, at about 1.7 GB/s.
 - **Delivery resolution** is the poll interval of the reader, see above.
 - **Background activity** on the machine moves the tail percentiles first.
   Run on an idle machine, on AC power, and repeat.
@@ -264,29 +271,93 @@ idle machine and add the output directory under `docs/benchmark/results`.
 
 ## Results
 
-Both runs were made on 2026-11-24 with the `standard` suite, 3 repeats, on
-soralog 0.4.1 (revision 9e8a7e3). Other loggers: spdlog 1.17.0 and
-quill 13.1.0 with fmt 12.2.1, from vcpkg 190561c.
+The `standard` suite ran on both machines at the same time on 2026-11-30
+from 20:36, every logger in one run, 3 repeats, on soralog 0.5.0 (revision
+f244ca4); the binaries were built from an exported tree of that revision, so
+the revision in the result files was set by hand. Other loggers: spdlog
+1.17.0 from vcpkg; quill 14.0.0 and BqLog 2.8.4 from their release tags, as
+vcpkg still has 13.1.0 and 2.8.3; fmtlog 2.3.0 with the fmt 11.1.3 it
+bundles, fetched by CMake; Boost.Log 1.92.0 from vcpkg. quill runs with the
+default options of its backend (`sleep_duration` 500 µs,
+`spin_wait_duration` 10 µs); the adapter sets only the minimal flush
+interval from the latency. soralog and spdlog use fmt 12.2.1 from vcpkg,
+quill its bundled copy of the same version, fmtlog its bundled 11.1.3.
+
+The `soralog-settings` suite ran earlier that day, on revision 0482c6c: its
+binaries were built before the version number was raised from 0.4.1 and
+before the release fixed the console sink and some comments; the code of
+the file sink measured there is the same, and the version and the revision
+in its result files were set by hand to those of the release.
 
 - [Apple M4 Max, macOS 27.2.1](results/apple-m4-max-macos-27.2/report.md):
-  on AC power, other applications closed, load average 1.3 at the start.
+  on AC power, an IDE open at the start, load average 1.7 at the start and
+  5.0 at the end, when the login window and the wallpaper took ~24% of a
+  core.
 - [AMD Ryzen 7 5800H, Linux Mint 22.3](results/amd-ryzen-7-5800h-linux-mint-22.3/report.md):
-  on AC power, CPU governor `performance`, nothing else running, load
-  average 0.1 at the start. The runner of that revision took the number of
-  cores from `nproc` and the file system from `stat -f`, which names ext4
-  "ext2/ext3"; `platform.json` was corrected to 8 cores (16 threads) and
-  ext4 as `lscpu` and `findmnt` show them.
+  on AC power, CPU governor `performance`, clocksource `tsc`, the desktop
+  sessions idle, load average 0.22 at the start. The binaries were built
+  with the same g++ 13.3 under Ubuntu 24.04 and run there with the commands
+  of `run_compare.py run`, one by one; `platform.json` was written from
+  `lscpu` and `findmnt`, and the reports were built with
+  `run_compare.py report`.
+
+**Since the previous results** (2026-11-24: soralog 0.4.1, quill 13.1.0)
+the saturation throughput of soralog with 4 writers rose from 10.6 M to
+29.2 M events/s on the Apple M4 Max and from 9.4 M to 14.5 M on the Ryzen.
+quill 14.0.0 writes 1.9–2.5 times as much as 13.1.0 at saturation and
+takes half the CPU at 100,000 events/s. spdlog is the same release: its
+throughput is within 7% of the previous runs, but on the Apple M4 Max the
+`push` p99.9 of spdlog-async at 100,000 events/s from one writer rose from
+1.9 to 6.7 µs; the cause is not established.
 
 **Delivery at the default latency.** With a latency of 1000 ms soralog
 delivers at 100,000 events/s within ~17 ms at p99 on both machines, much
-later than spdlog (~0.5 ms) and quill (~6 ms). That is the queue filling
-up, not the latency setting: the worker wakes at 80% of 2048 events, every
-~16 ms at this rate (see
-[what the numbers depend on](#what-the-numbers-depend-on)). The rows with
-a latency of 1 ms show what the setting does: on the Apple M4 Max lines
-arrive within ~1.6 ms at p99, with the worker taking about 1% of a core,
-against ~24% for spdlog's async worker and ~6% for quill's backend. For
+later than spdlog (~0.5 ms) and quill (~6.3–6.6 ms). That is the queue
+filling up, not the latency setting: the worker wakes at 80% of 2048 events,
+every ~16 ms at this rate (see [what the numbers depend
+on](#what-the-numbers-depend-on)). The rows with a latency of 1 ms show what
+the setting does: lines arrive within ~1.2–1.6 ms at p99, with the sink
+taking 2–4% of a core, against 25–39% for spdlog's async worker and 3–6% for
+quill's backend, which delivers within ~1.4–1.8 ms at that setting. For
 fresher lines set `latency` rather than shrink the queue.
+
+**BqLog, fmtlog and Boost.Log.** BqLog writes the most from one thread on
+the Apple M4 Max, 18.6 M events/s against soralog's 16.8 M, as its call
+only copies the arguments and its worker formats them on another core;
+from two threads on soralog is ahead (29.2 M against 21.3 M from four), and
+on the Ryzen from one thread too (9.3 M against 7.2 M). Its worker takes
+the least CPU of the background workers at 1,000,000 events/s on the Apple
+M4 Max (6% of a core against 12% for soralog; 17% against 19% on the
+Ryzen), and its calls have
+tails of 0.6–3.3 µs at p99.9 at 100,000 events/s. fmtlog's calls are the
+cheapest on the Ryzen with quill's (0.11–0.12 µs at p99.9 at 100,000
+events/s), and its polling thread writes about 6.7 M events/s on the Apple
+M4 Max and 3.4–3.6 M on the Ryzen from one to four writers (2.1 M from
+eight). Boost.Log builds and streams the record in the writer: 0.8–1.7 µs a
+call at the median at 100,000 events/s, 2.2 M events/s from one writer on
+the Apple M4 Max and 0.9 M on the Ryzen, less with more writers; from four
+writers it keeps up with 1,000,000 events/s on the Apple M4 Max at the
+default latency, taking 82% of a core, but falls behind at a latency of
+1 ms and on the Ryzen.
+
+Two of the new loggers needed care in the adapter, and one failed the
+output check:
+
+- **Boost.Log** drops the records of writers waiting for room in a full
+  queue whenever the asynchronous sink's `flush()` is called
+  (`block_on_overflow::interrupt`). The adapter's periodic flush therefore
+  flushes only the stream, under the backend lock, and the sink is flushed
+  by the runner when nobody logs.
+- **fmtlog** leaves the polling to the application and allows one poll at
+  a time; the adapter runs one polling thread for the process, as
+  `startPollingThread()` would, and polls itself to flush.
+- **fmtlog lost events** in open-loop scenarios: in 1 of 39 runs on the
+  Apple M4 Max and 5 of 39 on the Ryzen (the rows marked FAILED), the last
+  events of a writer, those of the last ~40 µs of its load, were missing.
+  After the flush fmtlog's queues held nothing, and nothing reached the file
+  later, so the events were lost inside fmtlog; the cause is not
+  established. It happened with fmtlog's own polling thread as well, and
+  never in closed loop.
 
 How soralog depends on its settings and on the load, with recommendations:
 [soralog-settings.md](soralog-settings.md).

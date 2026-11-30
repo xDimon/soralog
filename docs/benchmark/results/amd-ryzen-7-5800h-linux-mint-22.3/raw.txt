@@ -1,364 +1,655 @@
-== soralog 0.4.1, saturation: closed loop, burst 1, message size 64, 3 repeats, release build, hardware threads 16
-   event queue 2048 events, message limit 1024 B, write buffer default, latency 1000 ms; full queue: producer waits
+== soralog 0.5.0, saturation: closed loop, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   event queue: one ring of 2048 events, message limit 1024 B, write buffer default, latency 1000 ms; full ring: producer waits
    driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1     8995.9      0.08      0.11      0.14     216.9       0.11       0.14      216.9         -         -         -   100.1     112
-      2     9886.2      0.11      0.19      4.35     253.6       0.19       4.35      253.6         -         -         -   101.0     112
-      4     9406.7      0.23      0.49      69.6     264.6       0.49       69.6      264.6         -         -         -   102.3     112
-      8     7448.0      0.70      3.84      30.7     271.0       3.84       30.7      271.0         -         -         -   104.6     112
+      1     9292.0      0.07      0.10      0.15      30.4       0.10       0.15       30.4         -         -         -    93.3     112
+      2    13742.4      0.11      0.18      0.30     255.9       0.18       0.30      255.9         -         -         -   136.1     112
+      4    14488.5      0.19      0.43      0.70     802.6       0.43       0.70      802.6         -         -         -   142.9     112
+      8     9331.1      0.61      3.33      5.63     362.2       3.33       5.63      362.2         -         -         -   125.0     112
 
 == spdlog-async 1.17.0, saturation: closed loop, burst 1, message size 64, 3 repeats, release build, hardware threads 16
    async_logger, 1 worker, queue 2048 messages, overflow: block; stdio write buffer; periodic flush every 1000 ms; message limit and write buffer size not applicable
-   driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+   driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1     2382.0      0.17      5.89      7.68     985.3       5.89       7.68      985.3         -         -         -   100.1     112
-      2     1468.3      0.25      13.3      18.4      4585       13.3       18.4       4585         -         -         -    90.6     112
-      4      718.6      0.86      38.9      69.6      4602       38.9       69.6       4602         -         -         -    82.7     112
-      8      478.8      1.28     147.5     409.6      4786      147.5      409.6       4786         -         -         -    77.1     112
+      1     2380.9      0.17      6.14      7.93      5093       6.14       7.93       5093         -         -         -    99.9     112
+      2     1470.5      0.25      13.3      19.5     219.2       13.3       19.5      219.2         -         -         -    91.2     112
+      4      754.6      0.83      36.9      61.4      4899       36.9       61.4       4899         -         -         -    83.2     112
+      8      476.2      1.28     155.6     426.0      5115      155.6      426.0       5115         -         -         -    77.1     112
 
 == spdlog-sync 1.17.0, saturation: closed loop, burst 1, message size 64, 3 repeats, release build, hardware threads 16
    synchronous logger, file sink under mutex; stdio write buffer; periodic flush every 1000 ms; message limit and write buffer size not applicable
-   driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+   driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1     3435.5      0.17      3.46      5.89     196.6       3.46       5.89      196.6         -         -         -     0.2     112
-      2     2165.0      0.21      10.2      15.4      2437       10.2       15.4       2437         -         -         -     0.1     112
-      4     2137.0      0.21      23.6      69.6      4630       23.6       69.6       4630         -         -         -     0.1     112
-      8     1744.4      0.80      43.0      81.9     298.7       43.0       81.9      298.7         -         -         -     0.3     112
+      1     3415.8      0.17      3.58      5.89      4874       3.58       5.89       4874         -         -         -     0.2     112
+      2     2250.4      0.22      9.73      14.3      3795       9.73       14.3       3795         -         -         -     0.1     112
+      4     2146.8      0.23      23.6      59.4     452.3       23.6       59.4      452.3         -         -         -     0.1     112
+      8     1844.7      0.80      43.0      77.8      4883       43.0       77.8       4883         -         -         -     0.4     112
 
-== quill 13.1.0, saturation: closed loop, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+== quill 14.0.0, saturation: closed loop, burst 1, message size 64, 3 repeats, release build, hardware threads 16
    queue per producer 131072 B, bounded blocking; 1 backend thread formats and writes; flush not more often than every 1000 ms; write buffer default; --capacity and --message-length not applicable
    driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1     2685.3      0.05      0.07      57.3      2267       0.07       57.3       2267         -         -         -   100.2     112
-      2     2634.2      0.05      0.07      0.18      2342       0.07       0.18       2342         -         -         -   100.2     112
-      4     2553.5      0.05      0.07      0.11      2694       0.07       0.11       2694         -         -         -   100.7     112
-      8     2402.5      0.05      0.07      0.14      6483       0.07       0.14       6483         -         -         -   100.4     112
+      1     5318.9      0.05      0.06      0.08      1388       0.06       0.08       1388         -         -         -    99.9     112
+      2     5616.3      0.05      0.06      0.09      1353       0.06       0.09       1353         -         -         -   100.0     112
+      4     5393.6      0.05      0.06      0.12      1861       0.06       0.12       1861         -         -         -   100.7     112
+      8     4615.6      0.05      0.07      0.14      4409       0.07       0.14       4409         -         -         -   101.9     112
 
-== soralog 0.4.1, message-256: closed loop, burst 1, message size 256, 3 repeats, release build, hardware threads 16
-   event queue 2048 events, message limit 1024 B, write buffer default, latency 1000 ms; full queue: producer waits
+[Bq]platform capabilities: mmap=1 multi_process=1 file_lock=1 crash_handler=1 backtrace=1 dirent=1 thread_name=1 default_base_dir=1 user_counter=1 base_dir=/tmp/slc-full
+== bqlog 2.8.4, saturation: closed loop, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   async log object, buffer of the default size, blocking when full; BqLog's worker thread formats and writes, sleeping up to 1000 ms when idle (worker_interval_ms); file write cache default; fixed line layout, time in ms, no logger name; --capacity and --message-length not applicable
    driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1     4740.9      0.09      0.14      0.17      5983       0.14       0.17       5983         -         -         -   100.2     304
-      4     4217.0      0.29      0.64     311.3     616.2       0.64      311.3      616.2         -         -         -   100.6     304
+      1     7205.4      0.06      0.23      17.4     708.4       0.23       17.4      708.4         -         -         -   100.1     132
+      2     6977.4      0.06      0.09      94.2     15971       0.09       94.2      15971         -         -         -   100.5     132
+      4     6916.4      0.06      0.10     237.6     18142       0.10      237.6      18142         -         -         -    99.8     132
+      8     6276.3      0.06      0.10     475.1     29641       0.10      475.1      29641         -         -         -   102.8     132
+
+== fmtlog 2.3.0, saturation: closed loop, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   queue per producer 1048576 B (compile-time), blocking (FMTLOG_BLOCK=1); one polling thread formats and writes, polling every 500 us when idle; flush delay 1000 ms; flush buffer default; --capacity and --message-length not applicable
+   driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      1     3637.2      0.17      5.89      8.70     208.6       5.89       8.70      208.6         -         -         -   100.1     112
+      2     3526.4      0.35      6.66      10.2     216.2       6.66       10.2      216.2         -         -         -   100.4     112
+      4     3392.3      0.80      7.68      11.3     513.3       7.68       11.3      513.3         -         -         -   100.2     112
+      8     2067.1      3.07      14.8      25.6      4867       14.8       25.6       4867         -         -         -   100.1     112
+
+== boost.log 1.92.0, saturation: closed loop, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   severity_logger_mt shared by the producers; asynchronous_sink, bounded_fifo_queue of 2048 records (compile-time), block_on_overflow; the feeding thread formats and writes to an ofstream; the stream flushed every 1000 ms; stream buffer default; --capacity and --message-length not applicable
+   driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      1      858.3      0.80      4.86      10.8     521.4       4.86       10.8      521.4         -         -         -    87.8     112
+      2      903.0      1.15      13.3      18.4      4874       13.3       18.4       4874         -         -         -    92.7     112
+      4      627.8      2.17      34.8      57.3      4951       34.8       57.3       4951         -         -         -    97.1     112
+      8      301.8      21.5     131.1     204.8      4973      131.1      204.8       4973         -         -         -    98.8     112
+
+== soralog 0.5.0, message-256: closed loop, burst 1, message size 256, 3 repeats, release build, hardware threads 16
+   event queue: one ring of 2048 events, message limit 1024 B, write buffer default, latency 1000 ms; full ring: producer waits
+   driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      1     5398.0      0.08      0.11      0.22      1300       0.11       0.22       1300         -         -         -   121.6     304
+      4     5254.3      0.21      0.49      1.41      2172       0.49       1.41       2172         -         -         -   125.9     304
 
 == spdlog-async 1.17.0, message-256: closed loop, burst 1, message size 256, 3 repeats, release build, hardware threads 16
    async_logger, 1 worker, queue 2048 messages, overflow: block; stdio write buffer; periodic flush every 1000 ms; message limit and write buffer size not applicable
-   driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+   driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1     1497.3      0.18      6.91      8.70     818.9       6.91       8.70      818.9         -         -         -   100.0     304
-      4      609.8      1.09      45.1      77.8      4605       45.1       77.8       4605         -         -         -    85.6     304
+      1     1450.1      0.19      6.91      9.21      4827       6.91       9.21       4827         -         -         -   100.0     304
+      4      623.3      1.09      41.0      73.7      4904       41.0       73.7       4904         -         -         -    85.8     304
 
 == spdlog-sync 1.17.0, message-256: closed loop, burst 1, message size 256, 3 repeats, release build, hardware threads 16
    synchronous logger, file sink under mutex; stdio write buffer; periodic flush every 1000 ms; message limit and write buffer size not applicable
-   driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+   driver overhead per push: p50 0.04 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1     1905.4      0.25      3.71      6.40     216.6       3.71       6.40      216.6         -         -         -     0.0     304
-      4     1358.1      0.26      38.9      77.8     506.1       38.9       77.8      506.1         -         -         -     0.1     304
+      1     2030.3      0.21      3.71      6.40     211.0       3.71       6.40      211.0         -         -         -     0.1     304
+      4     1390.9      0.25      36.9      73.7      4975       36.9       73.7       4975         -         -         -     0.1     304
 
-== quill 13.1.0, message-256: closed loop, burst 1, message size 256, 3 repeats, release build, hardware threads 16
+== quill 14.0.0, message-256: closed loop, burst 1, message size 256, 3 repeats, release build, hardware threads 16
    queue per producer 131072 B, bounded blocking; 1 backend thread formats and writes; flush not more often than every 1000 ms; write buffer default; --capacity and --message-length not applicable
    driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1     1105.8      0.04      0.08     147.5      9500       0.08      147.5       9500         -         -         -   100.0     304
-      4     1065.7      0.05      0.08     983.0      9053       0.08      983.0       9053         -         -         -   100.2     304
+      1     3004.8      0.05      0.08      57.3      2381       0.08       57.3       2381         -         -         -   100.1     304
+      4     2978.2      0.05      0.08     622.6      6023       0.08      622.6       6023         -         -         -   100.8     304
 
-== soralog 0.4.1, message-1000: closed loop, burst 1, message size 1000, 3 repeats, release build, hardware threads 16
-   event queue 2048 events, message limit 1024 B, write buffer default, latency 1000 ms; full queue: producer waits
+[Bq]platform capabilities: mmap=1 multi_process=1 file_lock=1 crash_handler=1 backtrace=1 dirent=1 thread_name=1 default_base_dir=1 user_counter=1 base_dir=/tmp/slc-full
+== bqlog 2.8.4, message-256: closed loop, burst 1, message size 256, 3 repeats, release build, hardware threads 16
+   async log object, buffer of the default size, blocking when full; BqLog's worker thread formats and writes, sleeping up to 1000 ms when idle (worker_interval_ms); file write cache default; fixed line layout, time in ms, no logger name; --capacity and --message-length not applicable
+   driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      1     3798.8      0.06      0.26      30.7     633.5       0.26       30.7      633.5         -         -         -    99.1     324
+      4     3686.3      0.07      0.11     204.8      1614       0.11      204.8       1614         -         -         -   100.3     324
+
+== fmtlog 2.3.0, message-256: closed loop, burst 1, message size 256, 3 repeats, release build, hardware threads 16
+   queue per producer 1048576 B (compile-time), blocking (FMTLOG_BLOCK=1); one polling thread formats and writes, polling every 500 us when idle; flush delay 1000 ms; flush buffer default; --capacity and --message-length not applicable
    driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1     1411.3      0.12      0.17      0.23      2933       0.17       0.23       2933         -         -         -    87.7    1048
-      4     1344.7      0.32      0.49      5.38      6678       0.49       5.38       6678         -         -         -    85.1    1048
+      1     2289.5      0.18      6.14      9.21     442.9       6.14       9.21      442.9         -         -         -   100.0     304
+      4     2108.9      0.90      10.2      14.3     602.1       10.2       14.3      602.1         -         -         -   100.1     304
+
+== boost.log 1.92.0, message-256: closed loop, burst 1, message size 256, 3 repeats, release build, hardware threads 16
+   severity_logger_mt shared by the producers; asynchronous_sink, bounded_fifo_queue of 2048 records (compile-time), block_on_overflow; the feeding thread formats and writes to an ofstream; the stream flushed every 1000 ms; stream buffer default; --capacity and --message-length not applicable
+   driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      1      610.7      0.83      9.73      12.8      5468       9.73       12.8       5468         -         -         -    84.7     304
+      4      537.3      2.43      38.9      61.4      4910       38.9       61.4       4910         -         -         -    95.7     304
+
+== soralog 0.5.0, message-1000: closed loop, burst 1, message size 1000, 3 repeats, release build, hardware threads 16
+   event queue: one ring of 2048 events, message limit 1024 B, write buffer default, latency 1000 ms; full ring: producer waits
+   driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      1     1637.3      0.09      0.14      0.25      2499       0.14       0.25       2499         -         -         -   111.2    1048
+      4     1575.9      0.27      0.64      6.66      7165       0.64       6.66       7165         -         -         -   111.7    1048
 
 == spdlog-async 1.17.0, message-1000: closed loop, burst 1, message size 1000, 3 repeats, release build, hardware threads 16
    async_logger, 1 worker, queue 2048 messages, overflow: block; stdio write buffer; periodic flush every 1000 ms; message limit and write buffer size not applicable
    driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1      567.5      0.32      7.68      10.2      5259       7.68       10.2       5259         -         -         -   100.1    1048
-      4      280.2      1.41     278.5     475.1      5201      278.5      475.1       5201         -         -         -    79.7    1048
+      1      571.0      0.34      7.68      10.2      5341       7.68       10.2       5341         -         -         -   100.1    1048
+      4      282.2      1.53     237.6     475.1      6060      237.6      475.1       6060         -         -         -    79.6    1048
 
 == spdlog-sync 1.17.0, message-1000: closed loop, burst 1, message size 1000, 3 repeats, release build, hardware threads 16
    synchronous logger, file sink under mutex; stdio write buffer; periodic flush every 1000 ms; message limit and write buffer size not applicable
-   driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+   driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1      778.7      0.43      5.38      7.68      4908       5.38       7.68       4908         -         -         -     0.1    1048
-      4      601.1      0.46      7.42      11.3    105903       7.42       11.3     105903         -         -         -     0.2    1048
+      1      794.1      0.41      5.12      7.42      5218       5.12       7.42       5218         -         -         -     0.1    1048
+      4      603.6      0.45      7.68      11.8     76628       7.68       11.8      76628         -         -         -     0.1    1048
 
-== quill 13.1.0, message-1000: closed loop, burst 1, message size 1000, 3 repeats, release build, hardware threads 16
+== quill 14.0.0, message-1000: closed loop, burst 1, message size 1000, 3 repeats, release build, hardware threads 16
    queue per producer 131072 B, bounded blocking; 1 backend thread formats and writes; flush not more often than every 1000 ms; write buffer default; --capacity and --message-length not applicable
    driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1      350.8      0.07     114.7     229.4     12199      114.7      229.4      12199         -         -         -   100.0    1048
-      4      337.3      0.07      0.14      1638     14211       0.14       1638      14211         -         -         -    99.9    1048
+      1     1133.9      0.07      0.11      57.3      6667       0.11       57.3       6667         -         -         -   100.0    1048
+      4     1096.3      0.07      0.10     753.7      7101       0.10      753.7       7101         -         -         -   100.0    1048
 
-== soralog 0.4.1, writers-500k: open loop 500000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
-   event queue 2048 events, message limit 1024 B, write buffer default, latency 1000 ms; full queue: producer waits
+[Bq]platform capabilities: mmap=1 multi_process=1 file_lock=1 crash_handler=1 backtrace=1 dirent=1 thread_name=1 default_base_dir=1 user_counter=1 base_dir=/tmp/slc-full
+== bqlog 2.8.4, message-1000: closed loop, burst 1, message size 1000, 3 repeats, release build, hardware threads 16
+   async log object, buffer of the default size, blocking when full; BqLog's worker thread formats and writes, sleeping up to 1000 ms when idle (worker_interval_ms); file write cache default; fixed line layout, time in ms, no logger name; --capacity and --message-length not applicable
+   driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      1     1335.8      0.10      29.7      36.9     247.5       29.7       36.9      247.5         -         -         -   100.0    1068
+      4     1261.1      0.10     180.2     196.6     410.0      180.2      196.6      410.0         -         -         -   100.1    1068
+
+== fmtlog 2.3.0, message-1000: closed loop, burst 1, message size 1000, 3 repeats, release build, hardware threads 16
+   queue per producer 1048576 B (compile-time), blocking (FMTLOG_BLOCK=1); one polling thread formats and writes, polling every 500 us when idle; flush delay 1000 ms; flush buffer default; --capacity and --message-length not applicable
+   driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      1     1028.8      0.19      8.19      10.8     454.4       8.19       10.8      454.4         -         -         -   100.0    1048
+      4      950.1      1.15      15.9     127.0     547.9       15.9      127.0      547.9         -         -         -   100.1    1048
+
+== boost.log 1.92.0, message-1000: closed loop, burst 1, message size 1000, 3 repeats, release build, hardware threads 16
+   severity_logger_mt shared by the producers; asynchronous_sink, bounded_fifo_queue of 2048 records (compile-time), block_on_overflow; the feeding thread formats and writes to an ofstream; the stream flushed every 1000 ms; stream buffer default; --capacity and --message-length not applicable
+   driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      1      466.8      0.70      11.3      13.8      5829       11.3       13.8       5829         -         -         -    89.3    1048
+      4      385.9      8.70      47.1      77.8      4906       47.1       77.8       4906         -         -         -    98.4    1048
+
+== soralog 0.5.0, writers-500k: open loop 500000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   event queue: one ring of 2048 events, message limit 1024 B, write buffer default, latency 1000 ms; full ring: producer waits
    driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1      500.0      0.08      0.10      0.96      63.6       0.16       3.58      129.2      1901      3932      9470     6.2     112
-      2      500.0      0.10      0.14      0.45      5.46       0.21       3.20      186.2      1769      3539      8884     6.4     112
-      4      500.0      0.10      0.15      0.64      32.1       0.21       3.71       93.6      1769      3539      8885     6.6     112
-      8      500.0      0.11      0.21      0.30      7.28       0.27       2.43       70.9      1769      3539      8881     6.9     112
+      1      500.0      0.07      0.12      0.14      33.0       0.17       2.81      147.9     172.0     311.3      6000    13.8     112
+      2      500.0      0.09      0.14      0.22      3.71       0.20       2.81       60.3     172.0     311.3      5958    14.2     112
+      4      500.0      0.10      0.15      0.26      15.7       0.21       2.69       55.9     172.0     311.3      6151    14.6     112
+      8      500.0      0.10      0.22      0.29      3.76       0.30       2.81       71.4     180.2     327.7      5963    16.3     112
 
 == spdlog-async 1.17.0, writers-500k: open loop 500000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
    async_logger, 1 worker, queue 2048 messages, overflow: block; stdio write buffer; periodic flush every 1000 ms; message limit and write buffer size not applicable
-   driver overhead per push: p50 0.04 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+   driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1      500.0      0.17      2.94      3.97     514.9       3.07       5.89      514.9     122.9     229.4      5694    65.4     112
-      2      500.0      0.22      2.94      3.97     457.1       3.07       5.63      457.2     122.9     229.4      5728    65.9     112
-      4      500.0      0.23      3.07      3.97     536.1       3.07       5.12       1051     122.9     229.4      5625    66.6     112
-      8      500.0      0.27      57.3     180.2      1681     159384     279837     279837     139.3      5243      6696    70.2     112
+      1      500.0      0.17      2.94      3.71     724.4       3.07       6.40      724.5     122.9     229.4      5915    65.6     112
+      2      500.0      0.21      3.20      4.35     746.8       3.46       5.63      746.9     122.9     229.4      6002    66.0     112
+      4      500.0      0.23      3.07      12.8     881.9       3.58       2621      14272     122.9     237.6      6424    66.8     112
+      8      500.0      0.27      53.2     172.0      1976     134218     201327     213447     139.3      5243      7004    70.1     112
 
 == spdlog-sync 1.17.0, writers-500k: open loop 500000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
    synchronous logger, file sink under mutex; stdio write buffer; periodic flush every 1000 ms; message limit and write buffer size not applicable
+   driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      1      500.0      0.17      3.97      6.40      6701       4.35       2884       6706     118.8     221.2      6908     0.0     112
+      2      500.0      0.25      7.42      9.73      5802       7.68       2228       5807     118.8     221.2      6022     0.0     112
+      4      500.0      0.26      9.73      15.9      5539       10.8       3539       5569     118.8     221.2      5997     0.0     112
+      8      500.0      0.27      11.3      20.5      5844       12.3       2359       5966     122.9     229.4      6024     0.1     112
+
+== quill 14.0.0, writers-500k: open loop 500000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   queue per producer 131072 B, bounded blocking; 1 backend thread formats and writes; flush not more often than every 1000 ms; write buffer default; --capacity and --message-length not applicable
    driver overhead per push: p50 0.04 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1      499.9      0.17      3.84      6.40      5062       4.35       1507       5063     118.8     221.2      5897     0.0     112
-      2      500.0      0.25      7.42      9.73      4655       7.68       1573       4655     118.8     221.2      5739     0.0     112
-      4      500.0      0.26      10.2      15.4      4599       10.8       1573       4611     118.8     221.2      5704     0.0     112
-      8      500.0      0.27      11.3      19.5      4668       12.3      245.8       4729     122.9     229.4      5596     0.0     112
+      1      500.0      0.05      0.07      0.11      2805       0.14       3.71       2805     720.9      1376      6546    20.4     112
+      2      500.0      0.05      0.08      0.11      3.74       0.15       2.81      139.3     720.9      1376      1420    21.8     112
+      4      500.0      0.05      0.10      0.11      7.82       0.16       2.43       73.1     720.9      1376      6938    23.5     112
+      8      499.9      0.05      0.09      0.14      5.98       0.17       2.56       69.0     720.9      1376      7016    35.2     112
 
-== quill 13.1.0, writers-500k: open loop 500000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
-   queue per producer 131072 B, bounded blocking; 1 backend thread formats and writes; flush not more often than every 1000 ms; write buffer default; --capacity and --message-length not applicable
-   driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+[Bq]platform capabilities: mmap=1 multi_process=1 file_lock=1 crash_handler=1 backtrace=1 dirent=1 thread_name=1 default_base_dir=1 user_counter=1 base_dir=/tmp/slc-full
+== bqlog 2.8.4, writers-500k: open loop 500000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   async log object, buffer of the default size, blocking when full; BqLog's worker thread formats and writes, sleeping up to 1000 ms when idle (worker_interval_ms); file write cache default; fixed line layout, time in ms, no logger name; --capacity and --message-length not applicable
+   driver overhead per push: p50 0.04 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1      499.9      0.04      0.07      0.08      3328       0.12       2.69       3328     688.1      1311      7256    99.9     112
-      2      499.9      0.04      0.07      0.09     399.6       0.12       2.81      399.7     688.1      1311      6216   100.0     112
-      4      499.9      0.05      0.08      0.09      5.61       0.14       2.81       54.1     688.1      1311      6143    99.9     112
-      8      499.9      0.05      0.09      0.12      5.24       0.16       2.56       64.4     688.1      1311      6022    99.9     112
+      1      500.0      0.06      0.12      1.09     406.6       0.18       2.30      406.7     852.0      1507      1687    10.0     132
+      2      500.0      0.06      0.12      1.15      14.8       0.18       3.58      160.1      1114      2228      2501     9.7     132
+      4      500.0      0.06      0.12      0.43      5.09       0.18       2.43       71.6      1573      4194      4711    10.1     132
+      8      499.9      0.07      0.17      0.29      90.1       0.25       2.94       90.2      2621      7602      8953    11.2     132
 
-== soralog 0.4.1, rate-100k: open loop 100000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
-   event queue 2048 events, message limit 1024 B, write buffer default, latency 1000 ms; full queue: producer waits
+== fmtlog 2.3.0, writers-500k: open loop 500000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   queue per producer 1048576 B (compile-time), blocking (FMTLOG_BLOCK=1); one polling thread formats and writes, polling every 500 us when idle; flush delay 1000 ms; flush buffer default; --capacity and --message-length not applicable
    driver overhead per push: p50 0.04 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1      100.0      0.08      0.11      0.26      5.80       0.19       2.56      404.9      8913     16777     22699     1.3     112
-      4      100.0      0.11      0.15      0.43      5.94       0.21       0.86      106.0      8389     16777     22004     1.3     112
+      1      500.0      0.04      0.05      0.06      2.17       0.11       2.56      254.1     475.1     786.4      6369    14.2     112
+      2      500.0      0.04      0.05      0.07      15.0       0.11       2.43       57.8     475.1     786.4      6487    14.5     112
+      4      500.0      0.04      0.05      0.08      7.57       0.11       2.56       65.6     475.1     786.4      6552    15.0     112
+      8      500.0      0.05      0.08      0.14      22.5       0.16       2.81       51.4     491.5     786.4      6445    23.3     112
+FAILED fmtlog threads=4 repeat=1: producer 0: 375507 events of 375512
+
+== boost.log 1.92.0, writers-500k: open loop 500000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   severity_logger_mt shared by the producers; asynchronous_sink, bounded_fifo_queue of 2048 records (compile-time), block_on_overflow; the feeding thread formats and writes to an ofstream; the stream flushed every 1000 ms; stream buffer default; --capacity and --message-length not applicable
+   driver overhead per push: p50 0.04 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      1      500.0      0.83      4.35      6.66      1715       6.91       34.8       1728     163.8     311.3      6097    75.2     112
+      2      500.0      1.09      10.8      15.9      1686       13.3       27.6       1694     163.8     311.3      6067    76.0     112
+      4      500.0      1.22      10.8      20.5      1681       13.3      409.6       1884     163.8     311.3      6149    76.0     112
+      8      498.1      1.34      69.6     139.3      1899     671089     722593     722593     180.2      7340      9197    79.6     112
+
+== soralog 0.5.0, rate-100k: open loop 100000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   event queue: one ring of 2048 events, message limit 1024 B, write buffer default, latency 1000 ms; full ring: producer waits
+   driver overhead per push: p50 0.04 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      1      100.0      0.07      0.09      0.21      5.66       0.15       1.79      112.1      8913     17826     22933     1.4     112
+      4      100.0      0.10      0.14      0.35      3.27       0.21       2.94       29.9      8913     16777     22294     1.5     112
 
 == spdlog-async 1.17.0, rate-100k: open loop 100000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
    async_logger, 1 worker, queue 2048 messages, overflow: block; stdio write buffer; periodic flush every 1000 ms; message limit and write buffer size not applicable
    driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1      100.0      1.02      1.66      2.94      40.1       1.73       3.07       40.2     278.5     507.9      5939    37.7     112
-      4      100.0      1.09      1.98      3.97      16.3       2.30       4.09       31.0     278.5     507.9      5953    38.8     112
+      1      100.0      1.02      1.41      2.94      14.8       2.43       3.71       52.7     278.5     507.9      6185    37.4     112
+      4      100.0      1.09      1.85      2.94      23.9       1.92       3.07       44.9     278.5     507.9      6297    38.9     112
 
 == spdlog-sync 1.17.0, rate-100k: open loop 100000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
    synchronous logger, file sink under mutex; stdio write buffer; periodic flush every 1000 ms; message limit and write buffer size not applicable
    driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1      100.0      0.17      4.61      6.66      5057       4.61       8.19       5057     278.5     507.9      5585     0.0     112
-      4      100.0      0.26      4.86      7.42      5532       5.12       1245       5532     278.5     507.9      5993     0.0     112
+      1      100.0      0.17      4.61      6.40      5275       4.86      884.7       5275     278.5     507.9      5997     0.0     112
+      4      100.0      0.26      4.86      7.42      5565       5.12      983.0       5565     278.5     507.9      6064     0.0     112
 
-== quill 13.1.0, rate-100k: open loop 100000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+== quill 14.0.0, rate-100k: open loop 100000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
    queue per producer 131072 B, bounded blocking; 1 backend thread formats and writes; flush not more often than every 1000 ms; write buffer default; --capacity and --message-length not applicable
-   driver overhead per push: p50 0.04 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+   driver overhead per push: p50 0.04 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1      100.0      0.04      0.08      0.12      0.56       0.14       0.17       47.6      3146      6029      6205     9.4     112
-      4      100.0      0.05      0.11      0.12      1.51       0.17       1.09       75.1      3146      6029     11442    11.4     112
+      1      100.0      0.05      0.07      0.11      3.62       0.14       3.84       92.8      3408      6291     12072     4.5     112
+      4      100.0      0.05      0.11      0.12      1.04       0.17       0.18       41.9      3408      6291     11841     5.5     112
 
-== soralog 0.4.1, rate-1m: open loop 1000000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
-   event queue 2048 events, message limit 1024 B, write buffer default, latency 1000 ms; full queue: producer waits
+[Bq]platform capabilities: mmap=1 multi_process=1 file_lock=1 crash_handler=1 backtrace=1 dirent=1 thread_name=1 default_base_dir=1 user_counter=1 base_dir=/tmp/slc-full
+== bqlog 2.8.4, rate-100k: open loop 100000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   async log object, buffer of the default size, blocking when full; BqLog's worker thread formats and writes, sleeping up to 1000 ms when idle (worker_interval_ms); file write cache default; fixed line layout, time in ms, no logger name; --capacity and --message-length not applicable
    driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      4     1000.0      0.14      0.15      0.30      2779       0.21       3.84       2779      81.9      1573      5649    92.6     112
+      1      100.0      0.06      0.12      1.02      17.0       0.96       3.33       46.7      3932      7340      8132     2.6     132
+      4      100.0      0.06      0.14      0.64      4.19       0.22       3.84       99.0      7078     19923     20962     2.3     132
+
+== fmtlog 2.3.0, rate-100k: open loop 100000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   queue per producer 1048576 B (compile-time), blocking (FMTLOG_BLOCK=1); one polling thread formats and writes, polling every 500 us when idle; flush delay 1000 ms; flush buffer default; --capacity and --message-length not applicable
+   driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      1      100.0      0.04      0.05      0.11      0.25       0.14       2.43       40.6     753.7      1376      6992     4.3     112
+      4      100.0      0.04      0.07      0.12      2.60       0.16       2.30       42.5     753.7      1311      6948     4.5     112
+
+== boost.log 1.92.0, rate-100k: open loop 100000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   severity_logger_mt shared by the producers; asynchronous_sink, bounded_fifo_queue of 2048 records (compile-time), block_on_overflow; the feeding thread formats and writes to an ofstream; the stream flushed every 1000 ms; stream buffer default; --capacity and --message-length not applicable
+   driver overhead per push: p50 0.04 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      1      100.0      1.66      3.07      5.38      15.5       3.20       5.63       51.0     475.1     884.7      6612    42.6     112
+      4      100.0      1.73      2.56      5.38      56.4       2.69       5.63       58.5     475.1     884.7      6534    44.4     112
+
+== soralog 0.5.0, rate-1m: open loop 1000000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   event queue: one ring of 2048 events, message limit 1024 B, write buffer default, latency 1000 ms; full ring: producer waits
+   driver overhead per push: p50 0.04 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      4     1000.0      0.10      0.14      0.25      38.6       0.20       2.69       67.0     172.0     311.3      6201    18.8     112
 
 == spdlog-async 1.17.0, rate-1m: open loop 1000000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
    async_logger, 1 worker, queue 2048 messages, overflow: block; stdio write buffer; periodic flush every 1000 ms; message limit and write buffer size not applicable
-   driver overhead per push: p50 0.04 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+   driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      4      889.6      0.27      27.6      49.2      2593     838861     897125     897125     180.2      3015      5839    79.9     112
+      4      992.3      0.25      19.5      38.9      2860     369099     410088     410088     122.9      2884      6135    75.6     112
 
 == spdlog-sync 1.17.0, rate-1m: open loop 1000000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
    synchronous logger, file sink under mutex; stdio write buffer; periodic flush every 1000 ms; message limit and write buffer size not applicable
-   driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+   driver overhead per push: p50 0.04 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      4     1000.0      0.26      15.4      19.5     510.4       17.4      155.6      510.4      98.3     188.4     660.7     0.0     112
+      4     1000.0      0.26      15.4      20.5      4871       18.4       3146       4952      98.3     196.6      5029     0.0     112
 
-== quill 13.1.0, rate-1m: open loop 1000000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+== quill 14.0.0, rate-1m: open loop 1000000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
    queue per producer 131072 B, bounded blocking; 1 backend thread formats and writes; flush not more often than every 1000 ms; write buffer default; --capacity and --message-length not applicable
-   driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+   driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      4      999.8      0.05      0.07      0.10      2096       0.14       2.81       2096     393.2     720.9      7906    99.9     112
+      4      999.9      0.05      0.07      0.09      1531       0.14       2.81       1531     426.0     786.4      6707    39.5     112
 
-== soralog 0.4.1, burst-4096: open loop 100000 ev/s, burst 4096, message size 64, 3 repeats, release build, hardware threads 16
-   event queue 2048 events, message limit 1024 B, write buffer default, latency 1000 ms; full queue: producer waits
+[Bq]platform capabilities: mmap=1 multi_process=1 file_lock=1 crash_handler=1 backtrace=1 dirent=1 thread_name=1 default_base_dir=1 user_counter=1 base_dir=/tmp/slc-full
+== bqlog 2.8.4, rate-1m: open loop 1000000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   async log object, buffer of the default size, blocking when full; BqLog's worker thread formats and writes, sleeping up to 1000 ms when idle (worker_interval_ms); file write cache default; fixed line layout, time in ms, no logger name; --capacity and --message-length not applicable
+   driver overhead per push: p50 0.04 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      4      999.9      0.06      0.11      0.26      13.3       0.17       2.81       68.7     852.0      2228      2573    17.0     132
+
+== fmtlog 2.3.0, rate-1m: open loop 1000000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   queue per producer 1048576 B (compile-time), blocking (FMTLOG_BLOCK=1); one polling thread formats and writes, polling every 500 us when idle; flush delay 1000 ms; flush buffer default; --capacity and --message-length not applicable
+   driver overhead per push: p50 0.04 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      4      999.9      0.04      0.05      0.06      52.1       0.11       2.43       52.1     475.1     753.7      6356    27.5     112
+FAILED fmtlog threads=4 repeat=0: producer 0: 750502 events of 750512
+FAILED fmtlog threads=4 repeat=2: producer 0: 750502 events of 750512
+
+== boost.log 1.92.0, rate-1m: open loop 1000000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   severity_logger_mt shared by the producers; asynchronous_sink, bounded_fifo_queue of 2048 records (compile-time), block_on_overflow; the feeding thread formats and writes to an ofstream; the stream flushed every 1000 ms; stream buffer default; --capacity and --message-length not applicable
    driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      2      100.3      0.10      0.14      0.37     715.3       1311       1442       1464     409.6      1376     40956     1.3     112
+      4      643.3      2.30      41.0      63.5      3772    4294967    4371783    4371783      3539      5767     10532    96.8     112
+
+== soralog 0.5.0, burst-4096: open loop 100000 ev/s, burst 4096, message size 64, 3 repeats, release build, hardware threads 16
+   event queue: one ring of 2048 events, message limit 1024 B, write buffer default, latency 1000 ms; full ring: producer waits
+   driver overhead per push: p50 0.04 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      2      100.3      0.09      0.14      0.49     762.9       1245       1376       1486     507.9      1245      6673     1.6     112
 
 == spdlog-async 1.17.0, burst-4096: open loop 100000 ev/s, burst 4096, message size 64, 3 repeats, release build, hardware threads 16
    async_logger, 1 worker, queue 2048 messages, overflow: block; stdio write buffer; periodic flush every 1000 ms; message limit and write buffer size not applicable
    driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      2      100.3      0.15      1.47      6.14      5775       1638       7078       7243     688.1      6291     45491     4.1     112
+      2      100.3      0.17      1.47      6.91      5559       1638       7078       7119     688.1      6554     46046     4.2     112
 
 == spdlog-sync 1.17.0, burst-4096: open loop 100000 ev/s, burst 4096, message size 64, 3 repeats, release build, hardware threads 16
    synchronous logger, file sink under mutex; stdio write buffer; periodic flush every 1000 ms; message limit and write buffer size not applicable
-   driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+   driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      2      100.3      0.22      4.61      8.70      4974       1835       6554       6924      86.0     311.3     40019     0.0     112
+      2      100.3      0.23      4.86      8.70      5454       1901       7078       7409      86.0      5505     45201     0.0     112
 
-== quill 13.1.0, burst-4096: open loop 100000 ev/s, burst 4096, message size 64, 3 repeats, release build, hardware threads 16
+== quill 14.0.0, burst-4096: open loop 100000 ev/s, burst 4096, message size 64, 3 repeats, release build, hardware threads 16
    queue per producer 131072 B, bounded blocking; 1 backend thread formats and writes; flush not more often than every 1000 ms; write buffer default; --capacity and --message-length not applicable
    driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      2      100.3      0.06      0.07      0.15     455.6       1114       1442       1551      1311     41943     46459     8.7     112
+      2      100.3      0.06      0.07      0.12     592.0       1245       1298       1298     753.7      6291     46477     4.3     112
 
-== soralog 0.4.1, latency-10ms-saturation: closed loop, burst 1, message size 64, 3 repeats, release build, hardware threads 16
-   event queue 2048 events, message limit 1024 B, write buffer default, latency 10 ms; full queue: producer waits
+[Bq]platform capabilities: mmap=1 multi_process=1 file_lock=1 crash_handler=1 backtrace=1 dirent=1 thread_name=1 default_base_dir=1 user_counter=1 base_dir=/tmp/slc-full
+== bqlog 2.8.4, burst-4096: open loop 100000 ev/s, burst 4096, message size 64, 3 repeats, release build, hardware threads 16
+   async log object, buffer of the default size, blocking when full; BqLog's worker thread formats and writes, sleeping up to 1000 ms when idle (worker_interval_ms); file write cache default; fixed line layout, time in ms, no logger name; --capacity and --message-length not applicable
    driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1     8937.8      0.08      0.11      0.14      67.3       0.11       0.14       67.3         -         -         -    99.8     112
-      4     9364.5      0.29      0.57      47.1     262.4       0.57       47.1      262.4         -         -         -   102.3     112
+      2      100.3      0.08      0.12      2.56     728.3       1376       1507       1546     163.8     41055     41055     2.1     132
+
+== fmtlog 2.3.0, burst-4096: open loop 100000 ev/s, burst 4096, message size 64, 3 repeats, release build, hardware threads 16
+   queue per producer 1048576 B (compile-time), blocking (FMTLOG_BLOCK=1); one polling thread formats and writes, polling every 500 us when idle; flush delay 1000 ms; flush buffer default; --capacity and --message-length not applicable
+   driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      2      100.3      0.05      0.07      0.08     340.4      917.5       1016       1091     852.0      7078     47080     4.1     112
+FAILED fmtlog threads=2 repeat=2: producer 1: 151020 events of 151024
+
+== boost.log 1.92.0, burst-4096: open loop 100000 ev/s, burst 4096, message size 64, 3 repeats, release build, hardware threads 16
+   severity_logger_mt shared by the producers; asynchronous_sink, bounded_fifo_queue of 2048 records (compile-time), block_on_overflow; the feeding thread formats and writes to an ofstream; the stream flushed every 1000 ms; stream buffer default; --capacity and --message-length not applicable
+   driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      2      100.2      0.73      4.86      10.2      3764       4719       7864       8834     655.4      6291     42779     9.9     112
+
+== soralog 0.5.0, latency-10ms-saturation: closed loop, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   event queue: one ring of 2048 events, message limit 1024 B, write buffer default, latency 10 ms; full ring: producer waits
+   driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      1     9936.3      0.07      0.09      0.11      60.4       0.09       0.11       60.4         -         -         -    98.8     112
+      4    14290.7      0.19      0.43      0.83     698.7       0.43       0.83      698.7         -         -         -   145.8     112
 
 == spdlog-async 1.17.0, latency-10ms-saturation: closed loop, burst 1, message size 64, 3 repeats, release build, hardware threads 16
    async_logger, 1 worker, queue 2048 messages, overflow: block; stdio write buffer; periodic flush every 10 ms; message limit and write buffer size not applicable
    driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1     2345.3      0.17      6.14      7.93      5105       6.14       7.93       5105         -         -         -   100.1     112
-      4      714.6      0.93      36.9      61.4      4565       36.9       61.4       4565         -         -         -    83.7     112
+      1     2367.6      0.17      6.14      7.93     201.2       6.14       7.93      201.2         -         -         -   100.1     112
+      4      772.3      0.86      36.9      61.4      4871       36.9       61.4       4871         -         -         -    84.1     112
 
 == spdlog-sync 1.17.0, latency-10ms-saturation: closed loop, burst 1, message size 64, 3 repeats, release build, hardware threads 16
    synchronous logger, file sink under mutex; stdio write buffer; periodic flush every 10 ms; message limit and write buffer size not applicable
    driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1     3202.3      0.18      3.84      6.40     196.4       3.84       6.40      196.4         -         -         -     0.4     112
-      4     2037.2      0.21      25.6      69.6     285.0       25.6       69.6      285.0         -         -         -     0.4     112
+      1     3354.5      0.17      3.84      6.40     411.5       3.84       6.40      411.5         -         -         -     0.4     112
+      4     2130.5      0.21      24.6      69.6      4921       24.6       69.6       4921         -         -         -     0.3     112
 
-== quill 13.1.0, latency-10ms-saturation: closed loop, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+== quill 14.0.0, latency-10ms-saturation: closed loop, burst 1, message size 64, 3 repeats, release build, hardware threads 16
    queue per producer 131072 B, bounded blocking; 1 backend thread formats and writes; flush not more often than every 10 ms; write buffer default; --capacity and --message-length not applicable
-   driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+   driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1     2670.1      0.05      0.07      57.3      8145       0.07       57.3       8145         -         -         -   100.1     112
-      4     2562.6      0.05      0.06      0.12      3191       0.06       0.12       3191         -         -         -   100.5     112
+      1     5361.6      0.04      0.06      0.08      1365       0.06       0.08       1365         -         -         -   100.1     112
+      4     5502.2      0.05      0.06      0.18      2196       0.06       0.18       2196         -         -         -   101.6     112
 
-== soralog 0.4.1, latency-10ms-rate-100k: open loop 100000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
-   event queue 2048 events, message limit 1024 B, write buffer default, latency 10 ms; full queue: producer waits
+[Bq]platform capabilities: mmap=1 multi_process=1 file_lock=1 crash_handler=1 backtrace=1 dirent=1 thread_name=1 default_base_dir=1 user_counter=1 base_dir=/tmp/slc-full
+== bqlog 2.8.4, latency-10ms-saturation: closed loop, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   async log object, buffer of the default size, blocking when full; BqLog's worker thread formats and writes, sleeping up to 10 ms when idle (worker_interval_ms); file write cache default; fixed line layout, time in ms, no logger name; --capacity and --message-length not applicable
    driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1      100.0      0.08      0.11      0.19      1.31       0.17       2.56      197.1      5505     10486     16307     1.3     112
-      4      100.0      0.11      0.15      0.35      2.42       0.22       1.09       90.0      5243     10486     15629     1.4     112
+      1     7139.3      0.06      0.22      18.4     463.1       0.22       18.4      463.1         -         -         -    99.9     132
+      4     7017.3      0.06      0.08     237.6     15835       0.08      237.6      15835         -         -         -   101.8     132
+
+== fmtlog 2.3.0, latency-10ms-saturation: closed loop, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   queue per producer 1048576 B (compile-time), blocking (FMTLOG_BLOCK=1); one polling thread formats and writes, polling every 500 us when idle; flush delay 10 ms; flush buffer default; --capacity and --message-length not applicable
+   driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      1     3773.2      0.15      5.63      8.70     202.2       5.63       8.70      202.2         -         -         -   100.0     112
+      4     3542.3      0.77      7.42      10.8     246.1       7.42       10.8      246.1         -         -         -   100.5     112
+
+== boost.log 1.92.0, latency-10ms-saturation: closed loop, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   severity_logger_mt shared by the producers; asynchronous_sink, bounded_fifo_queue of 2048 records (compile-time), block_on_overflow; the feeding thread formats and writes to an ofstream; the stream flushed every 10 ms; stream buffer default; --capacity and --message-length not applicable
+   driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      1      886.3      0.77      5.12      10.8      5441       5.12       10.8       5441         -         -         -    88.2     112
+      4      633.5      2.17      34.8      53.2      4865       34.8       53.2       4865         -         -         -    97.3     112
+
+== soralog 0.5.0, latency-10ms-rate-100k: open loop 100000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   event queue: one ring of 2048 events, message limit 1024 B, write buffer default, latency 10 ms; full ring: producer waits
+   driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      1      100.0      0.07      0.09      0.19      1.74       0.15       1.28      459.8      5505     10486     16302     1.8     112
+      4      100.0      0.10      0.12      0.26      8.09       0.18       3.07       43.7      5243     10486     15946     1.9     112
 
 == spdlog-async 1.17.0, latency-10ms-rate-100k: open loop 100000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
    async_logger, 1 worker, queue 2048 messages, overflow: block; stdio write buffer; periodic flush every 10 ms; message limit and write buffer size not applicable
-   driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+   driver overhead per push: p50 0.04 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1      100.0      0.99      1.66      2.94      31.2       2.43       3.07       45.2     278.5     507.9      5819    37.5     112
-      4      100.0      1.02      1.53      3.20     173.2       1.92       3.58      173.2     278.5     507.9      6034    38.7     112
+      1      100.0      0.99      1.79      2.81      29.3       2.69       4.09       51.8     278.5     507.9      6182    37.4     112
+      4      100.0      1.02      1.79      2.81      18.3       1.92       4.09       40.7     278.5     507.9      6192    38.6     112
 
 == spdlog-sync 1.17.0, latency-10ms-rate-100k: open loop 100000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
    synchronous logger, file sink under mutex; stdio write buffer; periodic flush every 10 ms; message limit and write buffer size not applicable
    driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1      100.0      0.17      4.86      7.93      5026       4.86      688.1       5026     278.5     507.9      5545     0.2     112
-      4      100.0      0.26      5.38      9.21      5458       5.38       1311       5473     278.5     507.9      5950     0.2     112
+      1      100.0      0.17      5.12      8.19      5504       5.38       1311       5504     278.5     507.9      6048     0.2     112
+      4      100.0      0.26      5.38      8.70      5771       5.38       1442       5771     278.5     507.9      6243     0.2     112
 
-== quill 13.1.0, latency-10ms-rate-100k: open loop 100000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+== quill 14.0.0, latency-10ms-rate-100k: open loop 100000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
    queue per producer 131072 B, bounded blocking; 1 backend thread formats and writes; flush not more often than every 10 ms; write buffer default; --capacity and --message-length not applicable
    driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1      100.0      0.04      0.07      0.12      1.05       0.15       2.05       41.2      2753      6029     11764     9.2     112
-      4      100.0      0.04      0.11      0.12      2.25       0.17       1.92       22.9      2753      6029     11508    11.4     112
+      1      100.0      0.05      0.07      0.11      0.64       0.12       0.29       46.0      2753      6291     10439     4.6     112
+      4      100.0      0.05      0.11      0.12      5.98       0.17       0.18       55.8      2884      6291     12042     5.5     112
 
-== soralog 0.4.1, latency-10ms-rate-1m: open loop 1000000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
-   event queue 2048 events, message limit 1024 B, write buffer default, latency 10 ms; full queue: producer waits
+[Bq]platform capabilities: mmap=1 multi_process=1 file_lock=1 crash_handler=1 backtrace=1 dirent=1 thread_name=1 default_base_dir=1 user_counter=1 base_dir=/tmp/slc-full
+== bqlog 2.8.4, latency-10ms-rate-100k: open loop 100000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   async log object, buffer of the default size, blocking when full; BqLog's worker thread formats and writes, sleeping up to 10 ms when idle (worker_interval_ms); file write cache default; fixed line layout, time in ms, no logger name; --capacity and --message-length not applicable
+   driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      1      100.0      0.06      0.17      1.28      33.0       0.27       3.97       46.9      3932      7340      8211     2.5     132
+      4      100.0      0.06      0.10      0.19      2.31       0.17       1.73       53.1      6554     19923     20602     2.3     132
+
+== fmtlog 2.3.0, latency-10ms-rate-100k: open loop 100000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   queue per producer 1048576 B (compile-time), blocking (FMTLOG_BLOCK=1); one polling thread formats and writes, polling every 500 us when idle; flush delay 10 ms; flush buffer default; --capacity and --message-length not applicable
    driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      4     1000.0      0.14      0.15      0.30      3323       0.21       2.94       3323      81.9      1507      6848    95.7     112
+      1      100.0      0.04      0.05      0.11      0.55       0.11       2.43       47.0     753.7      1311      7375     4.2     112
+      4      100.0      0.04      0.07      0.15      11.2       0.17       3.58       47.2     753.7      1311      6618     4.5     112
+FAILED fmtlog threads=1 repeat=1: producer 0: 302044 events of 302048
+
+== boost.log 1.92.0, latency-10ms-rate-100k: open loop 100000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   severity_logger_mt shared by the producers; asynchronous_sink, bounded_fifo_queue of 2048 records (compile-time), block_on_overflow; the feeding thread formats and writes to an ofstream; the stream flushed every 10 ms; stream buffer default; --capacity and --message-length not applicable
+   driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      1      100.0      1.66      3.07      3.97      18.7       3.20       4.86       55.1     458.8     884.7      6625    42.8     112
+      4      100.0      1.73      3.07      5.63     518.8       3.33       5.63      518.9     458.8     884.7      6675    44.3     112
+
+== soralog 0.5.0, latency-10ms-rate-1m: open loop 1000000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   event queue: one ring of 2048 events, message limit 1024 B, write buffer default, latency 10 ms; full ring: producer waits
+   driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      4     1000.0      0.10      0.12      0.21      55.1       0.18       2.43       71.7     172.0     311.3      6135    18.9     112
 
 == spdlog-async 1.17.0, latency-10ms-rate-1m: open loop 1000000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
    async_logger, 1 worker, queue 2048 messages, overflow: block; stdio write buffer; periodic flush every 10 ms; message limit and write buffer size not applicable
-   driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+   driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      4     1000.0      0.25      18.4      36.9      2534     352322     380446     380446     118.8      2884      5303    75.7     112
+      4      972.8      0.23      21.5      45.1      2895     486539     518227     518227     122.9      4456      8110    76.3     112
 
 == spdlog-sync 1.17.0, latency-10ms-rate-1m: open loop 1000000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
    synchronous logger, file sink under mutex; stdio write buffer; periodic flush every 10 ms; message limit and write buffer size not applicable
-   driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
-threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      4     1000.0      0.26      15.9      21.5     696.3       18.4      155.6      713.7      98.3     188.4     820.7     0.2     112
-
-== quill 13.1.0, latency-10ms-rate-1m: open loop 1000000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
-   queue per producer 131072 B, bounded blocking; 1 backend thread formats and writes; flush not more often than every 10 ms; write buffer default; --capacity and --message-length not applicable
    driver overhead per push: p50 0.04 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      4      999.9      0.05      0.08      0.09      2538       0.14       2.94       2538     393.2     720.9      8230   100.1     112
+      4     1000.0      0.26      15.9      21.5      4865       20.5       3015       4955      98.3     188.4      5020     0.2     112
 
-== soralog 0.4.1, latency-1ms-saturation: closed loop, burst 1, message size 64, 3 repeats, release build, hardware threads 16
-   event queue 2048 events, message limit 1024 B, write buffer default, latency 1 ms; full queue: producer waits
+== quill 14.0.0, latency-10ms-rate-1m: open loop 1000000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   queue per producer 131072 B, bounded blocking; 1 backend thread formats and writes; flush not more often than every 10 ms; write buffer default; --capacity and --message-length not applicable
+   driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      4      999.9      0.05      0.07      0.09      1254       0.14       2.81       1255     426.0     753.7      6461    40.1     112
+
+[Bq]platform capabilities: mmap=1 multi_process=1 file_lock=1 crash_handler=1 backtrace=1 dirent=1 thread_name=1 default_base_dir=1 user_counter=1 base_dir=/tmp/slc-full
+== bqlog 2.8.4, latency-10ms-rate-1m: open loop 1000000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   async log object, buffer of the default size, blocking when full; BqLog's worker thread formats and writes, sleeping up to 10 ms when idle (worker_interval_ms); file write cache default; fixed line layout, time in ms, no logger name; --capacity and --message-length not applicable
+   driver overhead per push: p50 0.04 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      4      999.9      0.06      0.11      0.25      8.38       0.17       2.69       88.6     852.0      2228      2673    16.8     132
+
+== fmtlog 2.3.0, latency-10ms-rate-1m: open loop 1000000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   queue per producer 1048576 B (compile-time), blocking (FMTLOG_BLOCK=1); one polling thread formats and writes, polling every 500 us when idle; flush delay 10 ms; flush buffer default; --capacity and --message-length not applicable
+   driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      4     1000.0      0.04      0.05      0.06      7.40       0.11       2.43      110.6     475.1     753.7      6503    27.5     112
+
+== boost.log 1.92.0, latency-10ms-rate-1m: open loop 1000000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   severity_logger_mt shared by the producers; asynchronous_sink, bounded_fifo_queue of 2048 records (compile-time), block_on_overflow; the feeding thread formats and writes to an ofstream; the stream flushed every 10 ms; stream buffer default; --capacity and --message-length not applicable
    driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1     8892.0      0.08      0.11      0.15     211.2       0.11       0.15      211.2         -         -         -   100.0     112
-      4     9273.3      0.29      0.61      45.1     242.9       0.61       45.1      242.9         -         -         -   100.4     112
+      4      756.5      1.28      29.7      47.1      2860    1610613    1659312    1659312      3146      3932      7547    96.2     112
+
+== soralog 0.5.0, latency-1ms-saturation: closed loop, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   event queue: one ring of 2048 events, message limit 1024 B, write buffer default, latency 1 ms; full ring: producer waits
+   driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      1     9726.0      0.07      0.10      0.12     115.4       0.10       0.12      115.4         -         -         -    97.7     112
+      4    14039.8      0.21      0.43      0.77     392.6       0.43       0.77      392.6         -         -         -   144.3     112
 
 == spdlog-async 1.17.0, latency-1ms-saturation: closed loop, burst 1, message size 64, 3 repeats, release build, hardware threads 16
    async_logger, 1 worker, queue 2048 messages, overflow: block; stdio write buffer; periodic flush every 1 ms; message limit and write buffer size not applicable
-   driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+   driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1     2243.3      0.17      6.14      8.19     201.0       6.14       8.19      201.0         -         -         -   100.8     112
-      4      741.9      0.93      36.9      59.4      4585       36.9       59.4       4585         -         -         -    85.3     112
+      1     2246.7      0.17      6.40      8.19     208.5       6.40       8.19      208.5         -         -         -   100.8     112
+      4      726.8      0.90      36.9      63.5      4906       36.9       63.5       4906         -         -         -    85.4     112
 
 == spdlog-sync 1.17.0, latency-1ms-saturation: closed loop, burst 1, message size 64, 3 repeats, release build, hardware threads 16
    synchronous logger, file sink under mutex; stdio write buffer; periodic flush every 1 ms; message limit and write buffer size not applicable
    driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1     3223.6      0.17      3.97      6.66     638.9       3.97       6.66      638.9         -         -         -     1.3     112
-      4     1969.1      0.21      26.6      65.5     363.5       26.6       65.5      363.5         -         -         -     1.5     112
+      1     3240.4      0.17      3.97      6.66     216.5       3.97       6.66      216.5         -         -         -     1.2     112
+      4     2093.3      0.21      27.6      59.4     964.6       27.6       59.4      964.6         -         -         -     1.5     112
 
-== quill 13.1.0, latency-1ms-saturation: closed loop, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+== quill 14.0.0, latency-1ms-saturation: closed loop, burst 1, message size 64, 3 repeats, release build, hardware threads 16
    queue per producer 131072 B, bounded blocking; 1 backend thread formats and writes; flush not more often than every 1 ms; write buffer default; --capacity and --message-length not applicable
-   driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+   driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1     2583.3      0.05      0.07      57.3      2379       0.07       57.3       2379         -         -         -   100.2     112
-      4     2492.1      0.05      0.07      0.14      2732       0.07       0.14       2732         -         -         -   100.5     112
+      1     5214.7      0.04      0.06      0.08      6599       0.06       0.08       6599         -         -         -    99.8     112
+      4     5426.5      0.05      0.06      0.09      1813       0.06       0.09       1813         -         -         -   101.3     112
 
-== soralog 0.4.1, latency-1ms-rate-100k: open loop 100000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
-   event queue 2048 events, message limit 1024 B, write buffer default, latency 1 ms; full queue: producer waits
+[Bq]platform capabilities: mmap=1 multi_process=1 file_lock=1 crash_handler=1 backtrace=1 dirent=1 thread_name=1 default_base_dir=1 user_counter=1 base_dir=/tmp/slc-full
+== bqlog 2.8.4, latency-1ms-saturation: closed loop, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   async log object, buffer of the default size, blocking when full; BqLog's worker thread formats and writes, sleeping up to 1 ms when idle (worker_interval_ms); file write cache default; fixed line layout, time in ms, no logger name; --capacity and --message-length not applicable
    driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1      100.0      0.08      0.14      0.19      1.83       0.19       0.27      151.4     622.6      1180      6658     2.3     112
-      4      100.0      0.11      0.17      0.23      12.8       0.24       2.56      136.9     622.6      1180      6019     2.3     112
+      1     7172.7      0.06      0.23      17.4     248.7       0.23       17.4      248.7         -         -         -    99.8     132
+      4     6866.1      0.06      0.11     229.4     33500       0.11      229.4      33500         -         -         -   101.0     132
+
+== fmtlog 2.3.0, latency-1ms-saturation: closed loop, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   queue per producer 1048576 B (compile-time), blocking (FMTLOG_BLOCK=1); one polling thread formats and writes, polling every 500 us when idle; flush delay 1 ms; flush buffer default; --capacity and --message-length not applicable
+   driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      1     3704.8      0.17      5.89      8.70     436.6       5.89       8.70      436.6         -         -         -   100.0     112
+      4     3435.6      0.80      7.68      11.3     205.6       7.68       11.3      205.6         -         -         -   100.8     112
+
+== boost.log 1.92.0, latency-1ms-saturation: closed loop, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   severity_logger_mt shared by the producers; asynchronous_sink, bounded_fifo_queue of 2048 records (compile-time), block_on_overflow; the feeding thread formats and writes to an ofstream; the stream flushed every 1 ms; stream buffer default; --capacity and --message-length not applicable
+   driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      1      839.6      0.80      6.40      11.3     425.1       6.40       11.3      425.1         -         -         -    90.0     112
+      4      603.6      2.17      36.9      55.3      4916       36.9       55.3       4916         -         -         -    98.1     112
+
+== soralog 0.5.0, latency-1ms-rate-100k: open loop 100000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   event queue: one ring of 2048 events, message limit 1024 B, write buffer default, latency 1 ms; full ring: producer waits
+   driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      1      100.0      0.07      0.14      0.21      1.33       0.21       2.81      165.6     622.6      1180      6884     4.0     112
+      4      100.0      0.10      0.15      0.21      14.5       0.21       0.29       51.3     622.6      1180      6679     4.2     112
 
 == spdlog-async 1.17.0, latency-1ms-rate-100k: open loop 100000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
    async_logger, 1 worker, queue 2048 messages, overflow: block; stdio write buffer; periodic flush every 1 ms; message limit and write buffer size not applicable
    driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1      100.0      1.02      1.53      2.94      45.5       1.98       4.61       48.4     278.5     507.9      5806    38.4     112
-      4      100.0      1.02      1.85      2.81      46.7       1.98       3.97       46.7     278.5     507.9      5738    39.6     112
+      1      100.0      0.99      1.66      3.20      32.5       1.79       3.33       52.6     278.5     507.9      6234    38.0     112
+      4      100.0      1.02      1.73      2.81     519.1       1.79       2.94      519.1     278.5     507.9      6223    39.2     112
 
 == spdlog-sync 1.17.0, latency-1ms-rate-100k: open loop 100000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
    synchronous logger, file sink under mutex; stdio write buffer; periodic flush every 1 ms; message limit and write buffer size not applicable
-   driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+   driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1      100.0      0.18      5.12      10.8      5431       5.38       1114       5431     262.1     491.5      5961     1.2     112
-      4      100.0      0.26      5.63      11.3      5458       5.63       1311       5458     262.1     491.5      5976     1.2     112
+      1      100.0      0.18      5.38      10.2      5791       5.63       1442       5791     262.1     491.5      6321     1.2     112
+      4      100.0      0.26      5.63      10.8      5842       5.63       1573       5842     262.1     491.5      6316     1.2     112
 
-== quill 13.1.0, latency-1ms-rate-100k: open loop 100000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+== quill 14.0.0, latency-1ms-rate-100k: open loop 100000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
    queue per producer 131072 B, bounded blocking; 1 backend thread formats and writes; flush not more often than every 1 ms; write buffer default; --capacity and --message-length not applicable
    driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      1      100.0      0.04      0.08      0.12      5.35       0.15       3.84       98.0     622.6      1245      6713    10.3     112
-      4      100.0      0.04      0.11      0.12      5.54       0.17       3.20      112.7     655.4      1245      6726    11.4     112
+      1      100.0      0.05      0.07      0.11      0.35       0.14       2.69       44.3     753.7      1442      7199     5.4     112
+      4      100.0      0.05      0.11      0.12      7.30       0.17       0.24       42.8     753.7      1507      7210     6.3     112
 
-== soralog 0.4.1, latency-1ms-rate-1m: open loop 1000000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
-   event queue 2048 events, message limit 1024 B, write buffer default, latency 1 ms; full queue: producer waits
+[Bq]platform capabilities: mmap=1 multi_process=1 file_lock=1 crash_handler=1 backtrace=1 dirent=1 thread_name=1 default_base_dir=1 user_counter=1 base_dir=/tmp/slc-full
+== bqlog 2.8.4, latency-1ms-rate-100k: open loop 100000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   async log object, buffer of the default size, blocking when full; BqLog's worker thread formats and writes, sleeping up to 1 ms when idle (worker_interval_ms); file write cache default; fixed line layout, time in ms, no logger name; --capacity and --message-length not applicable
    driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      4     1000.0      0.14      0.15      0.32      3582       0.21       4.35       3582      77.8     917.5      5604    96.4     112
+      1      100.0      0.06      0.12      0.23      1.01       0.18       0.30       59.9      3146      6029      6157     2.5     132
+      4      100.0      0.08      0.15      0.17      1.95       0.20       0.23       86.4      3146      6291      6646     2.7     132
+
+== fmtlog 2.3.0, latency-1ms-rate-100k: open loop 100000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   queue per producer 1048576 B (compile-time), blocking (FMTLOG_BLOCK=1); one polling thread formats and writes, polling every 500 us when idle; flush delay 1 ms; flush buffer default; --capacity and --message-length not applicable
+   driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      1      100.0      0.04      0.05      0.11      0.82       0.11       2.69       45.7     753.7      1311      7012     4.2     112
+      4      100.0      0.04      0.06      0.12      1.56       0.12       0.17       47.6     753.7      1311      6934     4.5     112
+
+== boost.log 1.92.0, latency-1ms-rate-100k: open loop 100000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   severity_logger_mt shared by the producers; asynchronous_sink, bounded_fifo_queue of 2048 records (compile-time), block_on_overflow; the feeding thread formats and writes to an ofstream; the stream flushed every 1 ms; stream buffer default; --capacity and --message-length not applicable
+   driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      1      100.0      1.66      3.20      4.61      53.7       3.58       5.38       54.8     360.4     852.0      6440    44.1     112
+      4      100.0      1.79      2.56      3.71     520.8       2.69       3.97      520.8     360.4     852.0      6145    45.8     112
+
+== soralog 0.5.0, latency-1ms-rate-1m: open loop 1000000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   event queue: one ring of 2048 events, message limit 1024 B, write buffer default, latency 1 ms; full ring: producer waits
+   driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      4     1000.0      0.10      0.14      0.22      23.7       0.20       2.56       66.5     172.0     311.3      6099    19.1     112
 
 == spdlog-async 1.17.0, latency-1ms-rate-1m: open loop 1000000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
    async_logger, 1 worker, queue 2048 messages, overflow: block; stdio write buffer; periodic flush every 1 ms; message limit and write buffer size not applicable
    driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      4     1000.0      0.26      19.5      38.9      2575     469762     496327     496327     118.8      3146      5841    75.7     112
+      4      980.4      0.23      20.5      41.0      2927     452985     543892     543892     122.9      3146      6112    76.4     112
 
 == spdlog-sync 1.17.0, latency-1ms-rate-1m: open loop 1000000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
    synchronous logger, file sink under mutex; stdio write buffer; periodic flush every 1 ms; message limit and write buffer size not applicable
+   driver overhead per push: p50 0.03 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      4     1000.0      0.26      15.9      22.5      4893       18.4      819.2       4905      98.3     188.4      5007     1.3     112
+
+== quill 14.0.0, latency-1ms-rate-1m: open loop 1000000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   queue per producer 131072 B, bounded blocking; 1 backend thread formats and writes; flush not more often than every 1 ms; write buffer default; --capacity and --message-length not applicable
+   driver overhead per push: p50 0.04 us, p99 0.04 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      4      999.9      0.05      0.07      0.10      1832       0.14       2.94       1832     376.8     753.7      7039    39.8     112
+
+[Bq]platform capabilities: mmap=1 multi_process=1 file_lock=1 crash_handler=1 backtrace=1 dirent=1 thread_name=1 default_base_dir=1 user_counter=1 base_dir=/tmp/slc-full
+== bqlog 2.8.4, latency-1ms-rate-1m: open loop 1000000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   async log object, buffer of the default size, blocking when full; BqLog's worker thread formats and writes, sleeping up to 1 ms when idle (worker_interval_ms); file write cache default; fixed line layout, time in ms, no logger name; --capacity and --message-length not applicable
    driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      4     1000.0      0.26      16.4      23.6      4506       20.5      786.4       4698      98.3     188.4      4718     1.3     112
+      4     1000.0      0.06      0.12      0.26      46.9       0.17       2.43      157.5     852.0      2228      2555    16.8     132
 
-== quill 13.1.0, latency-1ms-rate-1m: open loop 1000000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
-   queue per producer 131072 B, bounded blocking; 1 backend thread formats and writes; flush not more often than every 1 ms; write buffer default; --capacity and --message-length not applicable
-   driver overhead per push: p50 0.04 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+== fmtlog 2.3.0, latency-1ms-rate-1m: open loop 1000000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   queue per producer 1048576 B (compile-time), blocking (FMTLOG_BLOCK=1); one polling thread formats and writes, polling every 500 us when idle; flush delay 1 ms; flush buffer default; --capacity and --message-length not applicable
+   driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
 threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
-      4      999.8      0.05      0.07      0.08      1379       0.14       2.81       1379     344.1     720.9      7061    99.9     112
+      4      999.9      0.04      0.05      0.06      9.27       0.11       2.43       68.3     475.1     753.7      5592    28.3     112
+
+== boost.log 1.92.0, latency-1ms-rate-1m: open loop 1000000 ev/s, burst 1, message size 64, 3 repeats, release build, hardware threads 16
+   severity_logger_mt shared by the producers; asynchronous_sink, bounded_fifo_queue of 2048 records (compile-time), block_on_overflow; the feeding thread formats and writes to an ofstream; the stream flushed every 1 ms; stream buffer default; --capacity and --message-length not applicable
+   driver overhead per push: p50 0.03 us, p99 0.05 us; times in us, resp from the scheduled moment, dlv until readable from the file, bg cpu of the logger's threads in % of a core
+threads  kev/s med  push p50  push p99     p99.9       max   resp p99      p99.9        max   dlv p50       p99       max  bg cpu  B/line
+      4      910.2      0.99      23.6      41.0      3865    1006633    1064467    1064467     163.8      3670      9448    95.4     112
 
