@@ -68,7 +68,7 @@ endif()
 
 cmake_policy(SET CMP0048 NEW)
 
-project(soralog VERSION 0.4.1 LANGUAGES CXX)
+project(soralog VERSION 0.5.0 LANGUAGES CXX)
 
 find_program(CCACHE_FOUND ccache)
 if (CCACHE_FOUND)
