@@ -180,15 +180,15 @@ namespace soralog {
 
     /**
      * @brief Gets the place of the logging call, if the call gave it.
-     * @return The place, or nothing: logger methods give none, the logging
-     * macros do.
+     * @return The place, or nothing: the logging macros give it, except
+     * SL_ASSERT, which puts it into its message; logger methods give none.
      */
     std::optional<SourceLocation> location() const noexcept {
       if (location_file_ == nullptr) {
         return std::nullopt;
       }
-      return SourceLocation{{location_file_, location_file_size_},
-                            location_line_};
+      return SourceLocation{.file = {location_file_, location_file_size_},
+                            .line = location_line_};
     }
 
     /**

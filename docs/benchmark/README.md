@@ -31,14 +31,15 @@ are measured, for every event:
 | **push** | duration of the logging call in the writer thread |
 | **resp** (response) | from the moment the event was *scheduled* to the end of the logging call; differs from push when a writer falls behind its schedule (open loop only, see below) |
 | **dlv** (delivery) | from the logging call to the moment the line can be read from the file |
-| **bg CPU** | CPU time of the logger's own threads (process CPU time minus the writers and the file reader), in percent of one core |
+| **bg CPU** | CPU time of the logger's own threads (process CPU time minus the writers and the file reader; it includes the final flush in the main thread), in percent of one core |
 | **B/line** | bytes per line in the file; equal for all loggers, so they write the same amount of data |
 
 Latencies are kept in log-linear histograms (16 buckets per power of two,
 at most ~6% above the true value) and reported as percentiles over all
 events of all repeats; throughput and bg CPU as the median of the repeats.
 
-Every run verifies the output: each event of each writer is in the file,
+Every run with a log file (`--sink-path`; the runner always passes one)
+verifies the output: each event of each writer is in the file,
 once, in the order it was logged. A logger dropping or reordering events
 fails the run, so its numbers are not counted as a valid result.
 
@@ -51,7 +52,8 @@ before is readable from the file.
 
 - **Closed loop** (`--rate 0`, the default): every writer logs as fast as it
   can. The result is the *saturation* throughput: the point where the
-  logger's own writing is the bottleneck and writers wait for it.
+  logger (its call, its queue or its writing) is the bottleneck and writers
+  wait for it.
 - **Open loop** (`--rate N`): events are scheduled at N per second in total,
   evenly split among the writers, optionally in bursts (`--burst`). A writer
   waits for the scheduled moment of each event, logs it, and moves on. If a
@@ -70,7 +72,8 @@ and records the delivery time. Its resolution is the poll interval
 microseconds is not resolved.
 
 Before the measured events each writer logs a warm-up (as many events in
-total as the queue holds), which is written out before the clock starts:
+total as one ring of the queue holds, `--capacity`, unless `--warmup` sets
+it), which is written out before the clock starts:
 memory of the queue is touched, the file is open, threads are running.
 
 The overhead of the generator itself (clock reads, stamping the header) is
@@ -84,8 +87,8 @@ Settings of the file sink (`SinkToFile`):
 | Setting | Option | Effect |
 |---|---|---|
 | event queue capacity | `--capacity` | how many events a ring of the queue holds (on 64-bit ARM a ring per writer thread, up to 16); with `latency` it sets how often the worker wakes up |
-| message length limit | `--message-length` | longer messages are cut; each queue slot takes the limit plus 120 bytes, rounded up to 128 (1152 B for the default 1024), so a ring of the default capacity takes 2.25 MiB |
-| write buffer | `--buffer-size` | lines are collected here and written to the file; with a nonzero latency it is split in two halves, the worker fills one while a writer thread writes the other out |
+| message length limit | `--message-length` | longer messages are cut; each queue slot takes the limit plus 120 bytes, rounded up to the cache line of the build (128 B with Homebrew clang on Apple silicon, 64 B with GCC on x86-64: 1152 B for the default 1024 with both), so a ring of the default capacity takes 2.25 MiB; with Apple clang the line is 256 B, a slot 1280 B and a ring 2.5 MiB |
+| write buffer | `--buffer-size` | lines are collected here and written to the file; with a nonzero latency it is split in two halves, the worker fills one while the sink's I/O thread writes the other out |
 | latency | `--latency` | the longest time an event may wait before being written; 0 makes every logging call write its event synchronously |
 
 Load:
@@ -198,7 +201,7 @@ directory gets:
 To compare platforms, build a report from several result directories:
 
 ```sh
-benchmark/compare/run_compare.py report docs/benchmark/results/* \
+benchmark/compare/run_compare.py report docs/benchmark/results/*/ \
     --output docs/benchmark/results/README.md
 ```
 

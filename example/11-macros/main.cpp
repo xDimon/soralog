@@ -10,7 +10,7 @@
  * SL_ASSERT checks a condition in every build and logs it when it is false,
  * at the level given; at FATAL it aborts the process after the line.
  * SL_<LEVEL>_LIMIT, _EVERY_N and _ONCE keep a few lines of a call site that
- * repeats and count the rest.
+ * repeats; _LIMIT also says how many it suppressed.
  */
 
 #include <chrono>

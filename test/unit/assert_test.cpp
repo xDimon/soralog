@@ -50,9 +50,11 @@ TEST(AssertTest, FatalReachesFile) {
       },
       "");
 
-  std::ifstream file(path);
   std::stringstream content;
-  content << file.rdbuf();
+  {
+    std::ifstream file(path);
+    content << file.rdbuf();
+  }  // Closed first: Windows does not remove a file open in a process
   std::filesystem::remove(path);
   auto text = content.str();
   auto begin = text.find("Assertion failed: 1 + 1 == 3 (assert_test.cpp:");

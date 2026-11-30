@@ -8,7 +8,9 @@
 #include <gtest/gtest.h>
 
 #include <fmt/format.h>
+#if defined(__cpp_impl_coroutine)
 #include <coroutine>
+#endif
 
 #include <soralog/macro.hpp>
 
@@ -463,6 +465,7 @@ namespace {
     SL_ASSERT(logger, WARN, value < 0, "value {}", value);
   }
 
+#if defined(__cpp_impl_coroutine)
   /// A coroutine that never suspends, enough for co_await in a statement
   struct Task {
     struct promise_type {
@@ -491,6 +494,7 @@ namespace {
       return value;
     }
   };
+#endif
 }  // namespace
 
 /**
@@ -535,6 +539,8 @@ TEST_F(MacrosTest, HandleWithArrow) {
   EXPECT_TRUE(logger_->last_message == "through a handle: 1");
 }
 
+#if defined(__cpp_impl_coroutine)
+// GCC 10 needs -fcoroutines for coroutines; without them the test is left out
 /**
  * @test CoAwaitInArguments
  * @brief Tests co_await in the arguments of the macros.
@@ -551,6 +557,7 @@ TEST_F(MacrosTest, CoAwaitInArguments) {
   coroutine(logger_);
   EXPECT_TRUE(logger_->last_message == "awaited 5");
 }
+#endif
 
 /**
  * @test AssertFormatError

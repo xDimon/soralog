@@ -37,7 +37,7 @@ namespace soralog {
     /// using it can be an argument of another macro.
     constexpr SourceLocation source_location(std::string_view path,
                                              uint32_t line) {
-      return {file_name(path), line};
+      return {.file = file_name(path), .line = line};
     }
 
   }  // namespace detail

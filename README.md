@@ -15,9 +15,10 @@ Soralog is a high-performance, flexible logging library designed for C++ applica
 
 ## Features
 
-- Multiple log sinks: console, file, syslog, Windows Event Log, and more.
-- Event queue without locks on the path of a logging call; on 64-bit ARM
-  every thread logging into a sink gets a ring of its own.
+- Multiple log sinks: console, file, syslog, Windows Event Log, and multisink.
+- Event queue: a logging call puts its event without locks (the first call
+  of a thread into a sink takes one); on 64-bit ARM every thread logging into
+  a sink gets a ring of its own, up to 16.
 - Thread-safe logging with minimal overhead.
 - Hierarchical logging groups with inheritance.
 - Configurable log levels and thread info (name or id) in the lines.
@@ -50,9 +51,9 @@ Apple M4 Max):
   the same ([how settings affect
   performance](docs/benchmark/soralog-settings.md)).
 - **Bounded memory.** The event queue of a file sink takes 2.25 MiB by
-  default, allocated with the sink. On 64-bit ARM that is one ring for each
+  default (2.5 MiB with Apple clang), allocated with the sink. On 64-bit ARM that is one ring for each
   thread logging into the sink: a ring is added when a new thread logs into
-  it for the first time, up to 16 rings (36 MiB), and later threads share
+  it for the first time, up to 16 rings (36 MiB, or 40 with Apple clang), and later threads share
   them. Elsewhere the queue is one ring and never grows. When a ring is
   full, the writer waits for room, so no event is lost.
 
@@ -73,8 +74,8 @@ Apple M4 Max):
   place of the logging call, and messages use `fmt`-style formatting; a
   macro checks a literal format against its arguments when the code
   compiles. A sink reacts to a failing disk as configured: it waits, ignores
-  or terminates the process. Trace and debug calls can be compiled out
-  entirely.
+  or terminates the process. Trace and debug macros can be compiled out
+  entirely (`WITHOUT_TRACE_LOG_LEVEL`, `WITHOUT_DEBUG_LOG_LEVEL`).
 
 ### When to choose it
 
@@ -82,7 +83,7 @@ Soralog fits best where an application logs a lot from a few threads and
 must not slow down for it: servers, network nodes, processing pipelines,
 anything where logging sits on the hot path. There its throughput is
 higher and its background load lower than those of spdlog and quill, and
-its configuration can be changed without a restart.
+the levels and sinks of its groups can be changed while it runs.
 
 Look at the alternatives in three cases.
 
@@ -134,8 +135,8 @@ its results and how the settings affect performance are in
 
 ### Dependencies
 
-Soralog requires:
-- `fmt` for formatting log messages.
+Soralog requires a C++20 compiler and:
+- `fmt` 8 or newer for formatting log messages.
 - `yaml-cpp` for convenient configuring.
 - `gtest` for unit tests (optional).
 
@@ -151,7 +152,7 @@ Soralog uses CMake as its build system and supports different configurations thr
 - `BUILD_BENCHMARKS` (default: `OFF`) – Build the benchmark of the event buffer and sinks.
 - `BUILD_BENCHMARK_COMPARE` (default: `OFF`) – Build the comparison with other loggers (spdlog, quill); needs vcpkg, implies `BUILD_BENCHMARKS`.
 - `SORALOG_FMT_HEADER_ONLY` (default: `OFF`) – Use the header-only fmt (`fmt::fmt-header-only`) instead of the compiled library, see below.
-- `ASAN`, `LSAN`, `MSAN`, `TSAN`, `UBSAN` (default: `OFF`) – Enable sanitizers.
+- `ASAN`, `LSAN`, `MSAN`, `TSAN`, `UBSAN` (default: `OFF`) – Enable a sanitizer; set one at a time: of several, only the first in this list takes effect.
 
 The preprocessor macro `SORALOG_RING_PER_THREAD` (default: `1` on 64-bit ARM,
 `0` elsewhere) selects the event queue of the sinks: a ring per thread
@@ -208,6 +209,10 @@ find_package(soralog REQUIRED)
 target_link_libraries(your_project PRIVATE soralog::soralog)
 ```
 
+`soralog::soralog` is the core; `ConfiguratorFromYAML` is in `soralog::yaml`,
+`FallbackConfigurator` in `soralog::fallback` and `simpleLogger()` in
+`soralog::simple`: link the ones you use.
+
 ## Basic Usage
 
 ### The Quickest Start
@@ -228,7 +233,10 @@ with the level and target of the first call. These loggers live in a logging
 system of their own, created on the first call and never destroyed, so that
 destructors of static objects can still log; its sinks are flushed at exit,
 and a line logged after that, by a destructor of a static object created
-before the first call or by a thread still running, may be lost. For groups,
+before the first call or by a thread still running, may be lost. The flush
+is registered in the module that calls `simpleLogger()`; on Windows call it
+from the executable, not from a DLL, whose handlers run after the threads of
+the sinks are gone. For groups,
 several sinks or a configuration in YAML, set up a `LoggingSystem` as below.
 
 ### Creating a Logger
@@ -265,9 +273,8 @@ variable or built at run time is not checked: an error in it shows up in the
 logged line, `Format error: ...`, at the ERROR level. The logger methods do not
 check their format either. Define `SORALOG_NO_FORMAT_CHECK` to turn the check
 off, e.g. while moving code with such errors to a new version. The check needs
-`fmt` 8 or newer, where `fmt::format_string` appeared, and the types of the
-arguments need a `formatter` whose `parse()` is `constexpr`, as `fmt::format()`
-needs.
+the types of the arguments to have a `formatter` whose `parse()` is
+`constexpr`, as `fmt::format()` needs.
 
 ### Rate-limited logging
 
@@ -290,7 +297,7 @@ second. The counts add up to all the calls suppressed; with threads calling
 at once, a call that comes while a line is being taken may be counted in it
 rather than in the next one. The level is checked first: a call at a level the logger drops does
 not count. There are such macros for every level but `FATAL`, whose first
-call aborts the process, and `SL_LOG_LIMIT(logger, level, interval, ...)`,
+logged call aborts the process, and `SL_LOG_LIMIT(logger, level, interval, ...)`,
 `SL_LOG_EVERY_N(logger, level, n, ...)`, `SL_LOG_ONCE(logger, level, ...)`
 with the level as an argument.
 
@@ -372,6 +379,9 @@ groups:
 
 #### Common Sink Parameters
 
+Every sink type takes these, except `multisink`, which takes only `name`,
+`type`, `level` and `sinks`.
+
 | Parameter        | Type    | Required | Default    | Description                                                                                                 |
 |------------------|---------|----------|------------|-------------------------------------------------------------------------------------------------------------|
 | `name`           | string  | Yes      | N/A        | Unique identifier of the sink                                                                               |
@@ -382,9 +392,9 @@ groups:
 | `max_message_length` | int | No       | `1024`                  | Max length of a log message in bytes, at least 64                                              |
 | `buffer`         | int     | No       | `131072` / `4194304`    | Size of the write buffer in bytes (console / file, syslog and eventlog); the file sink splits it in two halves, see below |
 | `latency`        | int     | No       | `200` / `1000`          | Max delay in milliseconds before flushing (console / file, syslog and eventlog). `0` means synchronous flush on every log event (higher overhead). |
-| `level`          | string  | No       | `trace`    | Minimum log level (`trace`, `debug`, `verbose`, `info`, `warn`, `error`, `critical`)                         |
+| `level`          | string  | No       | `trace`    | Minimum log level (`trace`, `debug`, `verbose`, `info`, `warn`, `error`, `critical`, `off`)                         |
 
-Events are written out by a worker thread. It wakes up for one of three reasons, whichever comes first:
+Events are written out by a worker thread. Besides requests (`flush()`, rotation, a `critical` line, a full queue), it wakes up for one of three reasons, whichever comes first:
 
 - `latency` milliseconds have passed since the previous write. With small values the real period is longer than the setting: about 1.25× at 10 ms and 1.5× at 1 ms;
 - the queue holds about 80% of `capacity` events. With a ring per thread this is estimated as the fill of the ring of the logging thread times the number of rings, so it is 80% of one ring, not of all of them;
@@ -395,9 +405,10 @@ With `latency: 0` every log call writes its event out before returning.
 With `source_location: true` a line carries the place of the logging call,
 `main.cpp:42`, between the logger name and the message; a file name longer
 than 32 characters is cut. The macros (`SL_INFO()` and the others) give the
-place, the logger methods (`logger->info()`) do not: their lines have none.
-The place costs the call two stores: the macro keeps the file and the line in
-static storage, the event copies the line and the pointer to the file name,
+place, the logger methods (`logger->info()`) do not: their lines have none;
+`SL_ASSERT()` puts the place into its message instead. The place costs the
+call three stores: the macro keeps the file and the line in static storage,
+the event copies the line and the name of the file, a pointer and a size,
 and the sink writes them out. So the name must still be there when the sink
 writes: a shared library that logs with the macros must not be unloaded
 before the sinks with `source_location: true` are flushed.
@@ -426,7 +437,7 @@ if the console doesn't support it, the output goes without colors.
 | `at_fault` | string | No       | `wait`  | Action on failure (`terminate`, `wait`, `ignore`) |
 
 With a nonzero `latency` the file is written by a thread of its own, named
-`log:io:<sink name>`: the worker formats events into one half of `buffer`
+`log:io:<sink name>` (cut to 15 characters; unnamed on Windows): the worker formats events into one half of `buffer`
 while that thread writes the other half out, so a slow write does not stop
 the queue from being drained. One write call writes at most one half. Each
 half holds at least one line with a message of `max_message_length`, so with
@@ -463,9 +474,9 @@ message of that event ID is `%1`.
 | Parameter     | Type   | Required              | Default | Description                                                                          |
 |---------------|--------|-----------------------|---------|--------------------------------------------------------------------------------------|
 | `name`        | string | Yes                   | N/A     | Unique identifier of the group                                                       |
-| `sink`        | string | Yes                   | N/A     | Sink used for this group                                                             |
-| `level`       | string | Yes (for root groups) | N/A     | Minimum log level (`trace`, `debug`, `verbose`, `info`, `warn`, `error`, `critical`) |
-| `is_fallback` | bool   | No                    | `false` | Marks this group as the default fallback                                             |
+| `sink`        | string | No                    | the parent's | Sink used for this group; a root group without one gets `*`, which drops the lines (with a warning) |
+| `level`       | string | Yes (for root groups) | N/A     | Minimum log level (`trace`, `debug`, `verbose`, `info`, `warn`, `error`, `critical`, `off`) |
+| `is_fallback` | bool   | No                    | `false` | Marks this group as the fallback: loggers whose group is not found go there; of several marked, the last one wins |
 | `children`    | array  | No                    | `[]`    | List of child groups                                                                 |
 
 ## Writing a Sink
@@ -482,7 +493,9 @@ limit exhausted frees the slots of the events taken.
 ## FATAL / CRITICAL Semantics
 
 - **CRITICAL** log level causes the current sink to flush immediately.
-- **FATAL** log level flushes all sinks and then aborts the process.
+- **FATAL** log level flushes all sinks and then aborts the process, unless
+  the logger is turned off (level `off`); `SL_ASSERT()` at `FATAL` aborts
+  even then.
 
 ## Examples
 
@@ -493,14 +506,14 @@ Soralog provides various examples demonstrating different use cases and configur
 3. **03-manual** – Demonstrates programmatic configuration of logging without using a YAML config file.
 4. **04-with_config_file** – Shows how to configure Soralog using a YAML configuration file, and the place of a call in the lines.
 5. **05-multi_config** – Chains configurators: a later one overrides settings of a group declared by an earlier one.
-6. **06-two_sinks** – Example of logging to two different sinks (e.g., console and file).
+6. **06-two_sinks** – Logging to two console sinks, stdout and stderr.
 7. **07-multisink** – Uses a multisink to send log messages to multiple destinations.
 8. **08-multisink_with_different_level** – Extends the multisink example by setting different log levels for different sinks.
 9. **09-logfile** – Logging to file with buffering and latency control.
-10. **10-logfile_rotate** – Logfile rotation using `logrotate`.
-11. **11-macros** – Macros beyond plain logging: `SL_ASSERT`, rate-limited logging.
+10. **10-logfile_rotate** – Reopening a log file renamed by external rotation (e.g. `logrotate`): `callRotateForAllSinks()`.
+11. **11-macros** – Macros beyond plain logging: `SL_ASSERT` and the rate-limited macros (`_LIMIT`, `_EVERY_N`, `_ONCE`).
 12. **99-most_features** – A comprehensive example showcasing most of Soralog’s features, including:
-    - multi configurators
+    - multi configurators (chosen in `main.cpp`)
     - multisinks
     - per-sink log levels
     - thread naming and concurrent logging
@@ -515,7 +528,7 @@ The source code for these examples is available in the [example](https://github.
 Soralog is utilized in several open-source projects, including:
 
 - [cpp-libp2p](https://github.com/libp2p/cpp-libp2p)
-- [qlean-mini](https://github.com/qdrvm/clean-mini)
+- [qlean-mini](https://github.com/qdrvm/qlean-mini)
 - [Kagome](https://github.com/qdrvm/kagome)
 - [cpp-jam](https://github.com/qdrvm/cpp-jam)
 

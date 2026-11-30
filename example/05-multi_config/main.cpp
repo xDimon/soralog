@@ -79,5 +79,5 @@ int main() {
   // Log messages: debug is visible only after the override to 'debug'.
   logger->info("Info is enabled by 'external' (level: debug)");
   logger->debug("Debug is enabled only after the override (level: debug)");
-  logger->trace("Trace is typically filtered out by default");
+  logger->trace("Trace is filtered out by the overridden level (debug)");
 }

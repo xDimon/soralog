@@ -27,14 +27,10 @@ namespace soralog {
 
     SimpleSystem &simpleSystem() {
       // Never destroyed: lines logged from destructors of static objects
-      // still find it; its sinks are flushed at exit
+      // still find it; its sinks are flushed at exit by the handler that
+      // simpleLogger() registers in the module of its caller
       // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-      static auto *simple = [] {
-        auto *system =
-            new SimpleSystem;  // NOLINT(cppcoreguidelines-owning-memory)
-        std::atexit([] { simpleSystem().system.callFlushForAllSinks(); });
-        return system;
-      }();
+      static auto *simple = new SimpleSystem;
       return *simple;
     }
 
@@ -42,14 +38,18 @@ namespace soralog {
     std::filesystem::path pathOf(std::string_view target) {
       // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
       const auto *begin = reinterpret_cast<const char8_t *>(target.data());
-      return {std::u8string(begin, begin + target.size())};
+      return {std::u8string(begin, target.size())};
     }
 
   }  // namespace
 
-  std::shared_ptr<Logger> simpleLogger(std::string name,
-                                       Level level,
-                                       std::string_view target) {
+  void detail::flushSimpleLoggers() noexcept {
+    simpleSystem().system.callFlushForAllSinks();
+  }
+
+  std::shared_ptr<Logger> detail::makeSimpleLogger(std::string name,
+                                                   Level level,
+                                                   std::string_view target) {
     auto &simple = simpleSystem();
     std::scoped_lock lock(simple.mutex);
     auto &system = simple.system;

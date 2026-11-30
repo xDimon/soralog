@@ -60,8 +60,9 @@ namespace soralog {
      * @param name Name of the sink.
      * @param level Minimum logging level.
      * @param stream_type Target output stream (stdout or stderr).
-     * @param with_color Colored output: true - always, false - never, no
-     * value - automatic, see useColor(); false by default.
+     * @param with_color Colored output: true - always (unless a Windows
+     * console refuses the escape sequences), false - never, no value -
+     * automatic, see useColor(); false by default.
      * @param thread_info_type Optional thread info inclusion.
      * @param ring_capacity Optional capacity of a ring of the event queue,
      * in events: of the only ring, or of each ring with a ring per thread
@@ -109,8 +110,9 @@ namespace soralog {
     void async_flush() noexcept override;
 
     /**
-     * @brief Flushes in the calling thread; returns when the events
-     * queued before the call are written.
+     * @brief Returns when the events queued before the call are written:
+     * flushes them in the calling thread, or waits for a flush that another
+     * thread has started.
      */
     void sync_flush() noexcept override;
 
@@ -153,6 +155,13 @@ namespace soralog {
      * FlushResult::cut_short.
      */
     bool flush_events(size_t limit, bool flush_stream) noexcept;
+
+    /**
+     * @brief Room the longest line may take in the buffer: the prefix, the
+     * place of the call, the message and, with colors, their escape
+     * sequences.
+     */
+    size_t lineRoom() const noexcept;
 
     /// Reference to the output stream (stdout or stderr).
     std::ostream &stream_;

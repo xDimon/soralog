@@ -94,8 +94,10 @@ namespace soralog {
     void async_flush() noexcept override;
 
     /**
-     * @brief Flushes in the calling thread; returns when the events
-     * queued before the call are written.
+     * @brief Returns when the events queued before the call are written:
+     * flushes them in the calling thread, or waits for a flush that another
+     * thread has started; the last half of the buffer is written by the
+     * I/O thread of the sink.
      */
     void sync_flush() noexcept override;
 

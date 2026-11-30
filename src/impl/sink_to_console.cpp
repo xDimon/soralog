@@ -7,6 +7,7 @@
 
 #include <soralog/impl/sink_to_console.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -51,6 +52,13 @@ namespace soralog {
 
     // Escape sequence to reset terminal text formatting to default.
     constexpr std::string_view reset_color = "\x1b[0m";
+
+    // Bytes the escape sequences of the colors add to a line: a foreground
+    // color (of the time, of the level) takes at most 19, as
+    // "\x1b[38;2;255;255;255m", an emphasis (of the level, the name, the
+    // text) or a reset 4; a line has two colors, three emphases and four
+    // resets
+    constexpr size_t kMaxColorBytes = 2 * 19 + 3 * 4 + 4 * 4;
 
     // How long the worker lets events gather in the queue while they keep
     // coming: one write per this time instead of one per a few events. Far
@@ -315,7 +323,8 @@ namespace soralog {
                 isTerminal(stream_type),
                 std::getenv("NO_COLOR")))  // NOLINT(concurrency-mt-unsafe)
             and enableColors(stream_type)),
-        buff_(max_buffer_size_) {  // Allocates buffer memory
+        // Allocates buffer memory: at least the room of the longest line
+        buff_(std::max(max_buffer_size_, lineRoom())) {
     // If a nonzero latency is set, start a worker thread for async logging.
     if (latency_ != std::chrono::milliseconds::zero()) {
       sink_worker_ = std::make_unique<std::thread>([this] { run(); });
@@ -462,6 +471,7 @@ namespace soralog {
     constexpr size_t kDeadlineCheckInterval = 64;
     size_t unchecked = 0;
     std::tm tm{};
+    const size_t line_room = lineRoom();
 
     while (true) {
       bool appended = false;
@@ -568,13 +578,10 @@ namespace soralog {
         appended = true;
       }
 
-      // Flush buffer if the next event might not fit into it (sizeof(Event)
-      // covers the line prefix, the message and the place of the call are
-      // added on top), if there are no more events to process, or if it's
+      // Flush buffer if the next event might not fit into it (see
+      // lineRoom()), if there are no more events to process, or if it's
       // time to flush.
-      if (static_cast<size_t>(end - ptr)
-              < sizeof(Event) + max_message_length_ + kMaxSourceLength
-          or (not appended)
+      if (std::cmp_less(end - ptr, line_room) or (not appended)
           or (++unchecked % kDeadlineCheckInterval == 0
               and std::chrono::steady_clock::now()
                       >= flush_deadline_.load(std::memory_order_acquire))) {
@@ -595,6 +602,13 @@ namespace soralog {
       // Nothing more to take, unless the limit is exhausted
       return limit == 0;
     }
+  }
+
+  size_t SinkToConsole::lineRoom() const noexcept {
+    // sizeof(Event) covers the line prefix: the time, the thread, the level
+    // and the logger name with their separators
+    return sizeof(Event) + max_message_length_ + kMaxSourceLength
+         + (with_color_ ? kMaxColorBytes : 0);
   }
 
   void SinkToConsole::run() {

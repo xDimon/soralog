@@ -19,6 +19,7 @@
 #include <string_view>
 #include <tuple>
 #include <type_traits>
+#include <utility>
 
 /**
  * @file macro.hpp
@@ -62,7 +63,7 @@
   std::bool_constant<(                                                 \
       soralog::detail::is_const_char_array_v<                          \
           decltype(soralog::detail::first_of(_SL_FIRST(__VA_ARGS__)))> \
-      and soralog::detail::is_string_literal_spelling(#__VA_ARGS__))> {}
+      and soralog::detail::is_string_literal_spelling("" #__VA_ARGS__))> {}
 #else
 #define _SL_IS_FORMAT_LITERAL(FMT) false
 #define _SL_FORMAT_KIND(FMT) \
@@ -95,6 +96,21 @@ namespace soralog::detail {
   }
 
   /**
+   * @brief What `->` reaches through a logger handle: the pointer itself, or
+   * what its operator-> gives, followed on. For types only; not
+   * std::to_address, whose libstdc++ 10 fails to compile for a handle with
+   * operator-> and no element_type instead of falling back to operator->.
+   */
+  template <typename Handle>
+  decltype(auto) arrow_target(Handle &&handle) {
+    if constexpr (std::is_pointer_v<std::remove_cvref_t<Handle>>) {
+      return std::forward<Handle>(handle);
+    } else {
+      return arrow_target(std::forward<Handle>(handle).operator->());
+    }
+  }
+
+  /**
    * @brief Logs with the place of the call if the logger takes it, as
    * soralog::Logger does, and without it otherwise: the macros work with any
    * type that has level() and log(level, format, args...), reached by `->`.
@@ -106,11 +122,11 @@ namespace soralog::detail {
               Level level,
               const Format &format,
               const Args &...args) {
-    using Target = std::remove_cvref_t<decltype(*std::to_address(log))>;
+    using Target = std::remove_cvref_t<decltype(*arrow_target(log))>;
     if constexpr (std::is_same_v<Target, Logger>) {
-      log->log(location, level, format, args...);
+      std::forward<Log>(log)->log(location, level, format, args...);
     } else {
-      log->log(level, format, args...);
+      std::forward<Log>(log)->log(level, format, args...);
     }
   }
 
@@ -128,7 +144,12 @@ namespace soralog::detail {
                    fmt::format_string<const Args &...>,
                    const char (&format)[N],  // NOLINT(*-avoid-c-arrays)
                    const Args &...args) {
-    log_at(std::false_type{}, log, location, level, format, args...);
+    log_at(std::false_type{},
+           std::forward<Log>(log),
+           location,
+           level,
+           format,
+           args...);
   }
 
   /// Not a literal: never called, the branch of the macro with it is
@@ -256,6 +277,8 @@ namespace soralog::detail {
   /// time is reported in the line, as for any other message.
   template <typename Format, typename... Args>
   struct NestedMessage {
+    // A view of the arguments of a call, for as long as the call lasts
+    // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members)
     const Format &format;
     std::tuple<const Args &...> args;
   };
@@ -283,18 +306,18 @@ namespace soralog::detail {
                         const Message &...message) {
     if (log->level() >= level) {
       if constexpr (sizeof...(Message) == 0) {
-        log->log(level,
-                 "Assertion failed: {} ({}:{})",
-                 condition,
-                 file_name(file),
-                 line);
+        std::forward<Log>(log)->log(level,
+                                    "Assertion failed: {} ({}:{})",
+                                    condition,
+                                    file_name(file),
+                                    line);
       } else {
-        log->log(level,
-                 "Assertion failed: {} ({}:{}): {}",
-                 condition,
-                 file_name(file),
-                 line,
-                 nested_message(message...));
+        std::forward<Log>(log)->log(level,
+                                    "Assertion failed: {} ({}:{}): {}",
+                                    condition,
+                                    file_name(file),
+                                    line,
+                                    nested_message(message...));
       }
     }
     if (level == Level::FATAL) {
@@ -313,7 +336,7 @@ namespace soralog::detail {
                         fmt::format_string<const Args &...> format,
                         const Args &...args) {
     assertion_failed(std::false_type{},
-                     log,
+                     std::forward<Log>(log),
                      level,
                      condition,
                      file,
@@ -351,7 +374,7 @@ struct fmt::formatter<soralog::detail::NestedMessage<Format, Args...>> {
                             exception.what(),
                             format);
     }
-    return std::copy(buffer.begin(), buffer.end(), context.out());
+    return std::copy_n(buffer.data(), buffer.size(), context.out());
   }
 };
 
@@ -381,7 +404,8 @@ struct fmt::formatter<soralog::detail::NestedMessage<Format, Args...>> {
  * compile time, as for the other macros. At FATAL the process is aborted
  * after the line, even if the logger is turned off: a false condition there
  * means the program cannot go on. A condition with a comma outside
- * parentheses or brackets must be put in parentheses, as for `assert`.
+ * parentheses (in template arguments, braces or brackets too) must be put
+ * in parentheses, as for `assert`.
  */
 // NOLINTBEGIN(cppcoreguidelines-avoid-do-while)
 // clang-format off: it does not break the line before ##__VA_ARGS__
@@ -471,10 +495,15 @@ namespace soralog::detail {
                    const Format &format,
                    const Args &...args) {
     if (suppressed == 0) {
-      log_at(std::false_type{}, log, location, level, format, args...);
+      log_at(std::false_type{},
+             std::forward<Log>(log),
+             location,
+             level,
+             format,
+             args...);
     } else {
       log_at(std::false_type{},
-             log,
+             std::forward<Log>(log),
              location,
              level,
              "{} (+{} suppressed)",
@@ -493,7 +522,7 @@ namespace soralog::detail {
                    fmt::format_string<const Args &...> format,
                    const Args &...args) {
     log_limited(std::false_type{},
-                log,
+                std::forward<Log>(log),
                 location,
                 level,
                 suppressed,

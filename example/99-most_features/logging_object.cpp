@@ -23,7 +23,7 @@ LoggingObject::LoggingObject(soralog::LoggerFactory &logger_factory)
 
 // Emit log messages at all supported levels to demonstrate filtering.
 void LoggingObject::method() const {
-  // Lowest verbosity: usually disabled unless explicitly enabled.
+  // Lowest verbosity: shown only where the level of the logger is trace.
   log_->trace("Example of trace log message");
   // Debug-level message with formatting arguments.
   log_->debug("There is a debug value in this line: {}", 0xDEADBEEF);

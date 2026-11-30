@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstring>
 #include <memory>
 #include <string>
@@ -52,8 +53,10 @@ namespace soralog {
    * @class Sink
    * @brief Base class for all log sinks.
    *
-   * Accumulates events in an event queue, without locks on the path of a
-   * logging call, and flushes them to the destination when needed.
+   * Accumulates events in an event queue and flushes them to the destination
+   * when needed. Putting an event takes no lock; the first event of a thread
+   * into the sink, a flush request when the queue fills up and logging with
+   * zero latency may lock or wait.
    */
   class Sink {
    public:
@@ -117,10 +120,15 @@ namespace soralog {
           latency_(latency),
           at_fault_(at_fault),
           events_(ring_capacity, max_message_length) {
-      // Auto-fix buffer size
-      if (max_buffer_size_ < max_message_length * 2) {
+      // Auto-fix buffer size: room for two messages, and at least for the
+      // longest line (sizeof(Event) covers its prefix; the place of the call
+      // and the message are added on top)
+      const size_t least =
+          std::max(max_message_length * 2,
+                   sizeof(Event) + max_message_length + kMaxSourceLength);
+      if (max_buffer_size_ < least) {
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
-        const_cast<size_t &>(max_buffer_size_) = max_message_length * 2;
+        const_cast<size_t &>(max_buffer_size_) = least;
       }
     }
 

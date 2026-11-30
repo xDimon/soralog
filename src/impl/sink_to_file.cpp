@@ -384,8 +384,8 @@ namespace soralog {
 
     while (true) {
       bool appended = false;
-      if (auto node = take_event(
-              limit)) {  // Retrieve an event from the circular buffer
+      if (auto node =
+              take_event(limit)) {  // Retrieve an event from the event queue
         const auto &event = *node;
 
         // Extract timestamp details

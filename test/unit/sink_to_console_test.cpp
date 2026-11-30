@@ -7,6 +7,8 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdlib>
 #include <iostream>
@@ -21,6 +23,8 @@
 #include <vector>
 
 #include "soralog/impl/sink_to_console.hpp"
+#include "soralog/source_location.hpp"
+#include "soralog/util.hpp"
 
 #if __cplusplus >= 202002L
 #include <latch>
@@ -447,4 +451,56 @@ TEST(SinkToConsoleColorTest, AutoColor) {
     unsetenv("NO_COLOR");  // NOLINT(concurrency-mt-unsafe)
   }
 #endif
+}
+
+/**
+ * @test LongestLineFitsBuffer
+ * @brief Tests that the longest line fits into the buffer of the sink.
+ *
+ * @given A sink with the smallest buffer it allows, a thread name of 15
+ *        characters, a logger name of 31 and the place of the call, with and
+ *        without colors.
+ * @when Messages up to the length limit are logged and flushed.
+ * @then Every line is written whole; under AddressSanitizer nothing is
+ *       written past the buffer.
+ */
+TEST(SinkToConsoleBufferTest, LongestLineFitsBuffer) {
+  std::array<char, 16> saved_name{};
+  util::getThreadName(saved_name);
+  util::setThreadName("123456789012345");
+  static const SourceLocation place{"abcdefghijabcdefghijabcdefghij.c",
+                                    4000000000u};
+  const std::string logger(31, 'n');
+  constexpr size_t kLimit = 64;
+  for (const bool color : {false, true}) {
+    std::stringstream out;
+    auto *const stdout_buffer = std::cout.rdbuf(out.rdbuf());
+    size_t lines = 0;
+    {
+      SinkToConsole sink("console",
+                         Level::TRACE,
+                         SinkToConsole::Stream::STDOUT,
+                         color,
+                         Sink::ThreadInfoType::NAME,
+                         16,
+                         kLimit,
+                         2 * kLimit,  // The smallest buffer the sink allows
+                         1000,
+                         {},
+                         true);
+      for (size_t size = 0; size <= kLimit; ++size) {
+        sink.push(&place, logger, Level::INFO, "{}", std::string(size, 'm'));
+        ++lines;
+      }
+      sink.flush();
+    }
+    std::cout.rdbuf(stdout_buffer);
+    const auto text = out.str();
+    EXPECT_EQ(static_cast<size_t>(std::count(text.begin(), text.end(), '\n')),
+              lines)
+        << "color " << color;
+    EXPECT_NE(text.find(std::string(kLimit, 'm')), std::string::npos)
+        << "color " << color;
+  }
+  util::setThreadName(saved_name.data());
 }

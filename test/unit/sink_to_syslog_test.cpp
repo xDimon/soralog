@@ -9,9 +9,11 @@
 
 #include <sys/resource.h>
 
+#include <string>
 #include <thread>
 
 #include "soralog/impl/sink_to_syslog.hpp"
+#include "soralog/source_location.hpp"
 
 using namespace soralog;
 using namespace std::chrono_literals;
@@ -53,4 +55,31 @@ TEST(SinkToSyslogTest, IdleWorkerDoesNotSpin) {
   auto spent = processCpuTime() - before;
 
   EXPECT_LT(spent, wall / 5);
+}
+
+/**
+ * @test LongestLineFitsBuffer
+ * @brief Tests that the longest line fits into the buffer of the sink.
+ *
+ * @given A sink with the smallest buffer asked for, a thread name, a logger
+ *        name of 31 characters and the place of the call.
+ * @when A message at the length limit is logged and flushed.
+ * @then Under AddressSanitizer nothing is written past the buffer.
+ */
+TEST(SinkToSyslogTest, LongestLineFitsBuffer) {
+  static const SourceLocation place{"abcdefghijabcdefghijabcdefghij.c",
+                                    4000000000u};
+  SinkToSyslog sink("syslog",
+                    Level::TRACE,
+                    "soralog_test",
+                    Sink::ThreadInfoType::NAME,
+                    4,
+                    64,   // Max message length: 64 bytes
+                    128,  // Buffer size: twice the message, too small a line
+                    10,
+                    {},
+                    true);
+  sink.push(
+      &place, std::string(31, 'n'), Level::INFO, "{}", std::string(64, 'm'));
+  sink.flush();
 }

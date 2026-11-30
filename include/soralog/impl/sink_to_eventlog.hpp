@@ -49,7 +49,9 @@ namespace soralog {
      * @param level Minimum logging level.
      * @param source Event source name, as Event Viewer shows it.
      * @param thread_info_type Optional thread info inclusion.
-     * @param capacity Optional event buffer capacity.
+     * @param capacity Optional capacity of a ring of the event queue, in
+     * events: of the only ring, or of each ring with a ring per thread (see
+     * SORALOG_RING_PER_THREAD).
      * @param max_message_length Optional maximum log message length.
      * @param buffer_size Optional total buffer size.
      * @param latency Optional max time before automatic flush.
@@ -95,8 +97,9 @@ namespace soralog {
     void async_flush() noexcept override;
 
     /**
-     * @brief Flushes in the calling thread; returns when the events
-     * queued before the call are written.
+     * @brief Returns when the events queued before the call are written:
+     * flushes them in the calling thread, or waits for a flush that another
+     * thread has started.
      */
     void sync_flush() noexcept override;
 

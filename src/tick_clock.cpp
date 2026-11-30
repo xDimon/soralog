@@ -15,10 +15,10 @@
 #include <thread>
 
 #if defined(__linux__)
-#include <time.h>
 #include <array>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #endif
 
 #include "clock_mapping.hpp"
@@ -111,6 +111,7 @@ namespace soralog {
         ns.store(reading.ns, std::memory_order_release);
       }
     };
+    // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
     LoadReading load_reading;
 
     /**
@@ -229,6 +230,7 @@ namespace soralog {
 
 #if defined(__x86_64__) and not defined(__APPLE__)
   bool TickClock::kernelUsesTsc() noexcept {
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
     std::FILE *file = std::fopen(
         "/sys/devices/system/clocksource/clocksource0/current_clocksource",
         "r");
@@ -239,7 +241,7 @@ namespace soralog {
     const bool read =
         std::fgets(source.data(), static_cast<int>(source.size()), file)
         != nullptr;
-    std::fclose(file);
+    std::fclose(file);  // NOLINT(cppcoreguidelines-owning-memory)
     return read and std::strcmp(source.data(), "tsc\n") == 0;
   }
 #endif

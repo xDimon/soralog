@@ -208,11 +208,29 @@ TEST_F(SinkToFileTest, Rotating) {
 
 namespace {
   /// @brief Counts lines in the file
+  /// @brief Lines in the file as long as it is when called: another thread
+  /// may still be logging into it, faster than it can be read to the end
   size_t countLines(const std::filesystem::path &path) {
-    std::ifstream in(path);
-    return std::count(std::istreambuf_iterator<char>(in),
-                      std::istreambuf_iterator<char>(),
-                      '\n');
+    std::error_code error;
+    auto left = std::filesystem::file_size(path, error);
+    if (error) {
+      return 0;
+    }
+    std::ifstream in(path, std::ios::binary);
+    std::array<char, 1 << 16> chunk{};
+    size_t lines = 0;
+    while (left > 0) {
+      const auto want = std::min<uintmax_t>(left, chunk.size());
+      in.read(chunk.data(), static_cast<std::streamsize>(want));
+      const auto got = static_cast<size_t>(in.gcount());
+      if (got == 0) {
+        break;
+      }
+      lines += static_cast<size_t>(std::count(
+          chunk.begin(), chunk.begin() + static_cast<ptrdiff_t>(got), '\n'));
+      left -= got;
+    }
+    return lines;
   }
 
   /// @brief CPU time consumed by the whole process

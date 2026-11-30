@@ -28,7 +28,8 @@ using namespace std::chrono_literals;
  * @test TickClockTest.WithinWallClock
  * @given The clock of event timestamps.
  * @when Ticks are taken between two readings of system_clock and translated.
- * @then The time point lies between the readings, within the resolution.
+ * @then The time point lies between the readings, within a millisecond: an
+ *       error up to that is closed gradually, over the next seconds.
  */
 TEST(TickClockTest, WithinWallClock) {
   for (int i = 0; i < 100; ++i) {
@@ -36,8 +37,8 @@ TEST(TickClockTest, WithinWallClock) {
     const auto ticks = TickClock::ticks();
     const auto after = std::chrono::system_clock::now();
     const auto time = TickClock::toTimePoint(ticks);
-    EXPECT_GE(time, before - 100us);
-    EXPECT_LE(time, after + 100us);
+    EXPECT_GE(time, before - 1ms);
+    EXPECT_LE(time, after + 1ms);
     std::this_thread::sleep_for(1ms);
   }
 }

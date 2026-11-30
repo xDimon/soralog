@@ -30,13 +30,14 @@ namespace soralog::detail {
       }
     };
 
-    /// Entries looked through by the producer on every put; enough for the
-    /// sinks a thread usually logs into
+    /// Entries looked through by the producer when it puts into a queue other
+    /// than the one it put into last; enough for the sinks a thread usually
+    /// logs into
     constexpr size_t kCachedRings = 16;
 
     /// Rings of the calling thread. Has no constructor or destructor, so
     /// accessing it costs no check of initialization; used entries come first
-    // NOLINTNEXTLINE(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays)
+    // NOLINTNEXTLINE(*-avoid-c-arrays,*-avoid-non-const-global-variables)
     thread_local Entry cache[kCachedRings];
 
     /// Queues alive, under a mutex: a thread leaving its rings at exit
@@ -49,7 +50,7 @@ namespace soralog::detail {
 
       /// The queue of an entry if it is alive, otherwise nullptr.
       RingDirectory *find(const Entry &entry) const noexcept {
-        auto it = std::find(queues.begin(), queues.end(), entry.queue);
+        auto it = std::ranges::find(queues, entry.queue);
         return it == queues.end() or (*it)->id() != entry.id ? nullptr : *it;
       }
     };
@@ -63,6 +64,7 @@ namespace soralog::detail {
 
     /// Set when the calling thread has left its rings: logging from the
     /// destructors of thread-local objects goes on in the rings remembered
+    // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
     thread_local bool exited = false;
 
     /**
@@ -89,12 +91,13 @@ namespace soralog::detail {
             queue->leave(entry.index);
           }
         };
-        std::for_each(std::begin(cache), std::end(cache), leave);
-        std::for_each(more.begin(), more.end(), leave);
+        std::ranges::for_each(cache, leave);
+        std::ranges::for_each(more, leave);
         exited = true;
       }
     };
 
+    // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
     thread_local ThreadRings thread_rings;
 
   }  // namespace
@@ -110,7 +113,7 @@ namespace soralog::detail {
   RingDirectory::~RingDirectory() {
     auto &reg = registry();
     std::scoped_lock lock(reg.mutex);
-    reg.queues.erase(std::find(reg.queues.begin(), reg.queues.end(), this));
+    reg.queues.erase(std::ranges::find(reg.queues, this));
   }
 
   void *RingDirectory::find() const noexcept {
@@ -140,7 +143,7 @@ namespace soralog::detail {
   void RingDirectory::remember(size_t index, void *ring) noexcept {
     auto &reg = registry();
     std::scoped_lock lock(reg.mutex);
-    const Entry entry{this, id_, index, ring};
+    const Entry entry{.queue = this, .id = id_, .index = index, .ring = ring};
     // An entry of a destroyed queue is free: the thread has nothing to leave
     // there. Entries of live queues are never replaced: the thread would take
     // another ring of the queue next time, and its events in two rings could
@@ -148,14 +151,15 @@ namespace soralog::detail {
     auto reusable = [&reg](const Entry &cached) {
       return cached.id == 0 or reg.find(cached) == nullptr;
     };
-    auto it = std::find_if(std::begin(cache), std::end(cache), reusable);
+    auto it = std::ranges::find_if(cache, reusable);
     if (it != std::end(cache)) {
       *it = entry;
     }
     if (exited) {
       // Logging from destructors of thread-local objects: a ring not
-      // remembered is taken anew every time, which only counts the thread
-      // among its users once more
+      // remembered is taken anew by every call, maybe another ring of the
+      // queue, so these late events of the thread may go out of order, and
+      // every ring taken so keeps the thread counted among its users
       return;
     }
     // From the first ring on, the thread leaves its rings at exit
@@ -163,8 +167,7 @@ namespace soralog::detail {
     if (it != std::end(cache)) {
       return;
     }
-    if (auto jt = std::find_if(more.begin(), more.end(), reusable);
-        jt != more.end()) {
+    if (auto jt = std::ranges::find_if(more, reusable); jt != more.end()) {
       *jt = entry;
     } else {
       try {

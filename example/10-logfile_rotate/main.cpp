@@ -13,7 +13,9 @@
  * 2) Write a first message to the active log file.
  * 3) Rename the active log file to an "old" name.
  * 4) Call callRotateForAllSinks() to make file sinks reopen the path.
- * 5) Write a second message which goes to the newly opened file.
+ * 5) Flush the logger: the sink writes out what was queued before into the
+ *    old file and reopens the path.
+ * 6) Write a second message which goes to the newly opened file.
  *
  * Note: rotation is sink-specific. File sinks typically implement rotate by
  * closing the current file handle and reopening the configured path.
@@ -60,7 +62,7 @@ int main() {
           - name: main          # Root group handling logs
             sink: file          # Default sink for this group
             level: trace        # Minimum log level for this group
-            is_fallback: true   # This is the fallback group (only one allowed)
+            is_fallback: true   # This is the fallback group (the last one marked wins)
       )");
 
   // Initialize logging system
@@ -87,12 +89,18 @@ int main() {
   std::filesystem::remove(old_log_path);
   std::filesystem::rename(log_path, old_log_path);
 
-  // Ask all sinks to rotate (file sinks reopen the configured path).
+  // Ask all sinks to rotate (file sinks reopen the configured path). This
+  // only asks: the worker reopens the file after it writes out the events
+  // queued by then, and a message logged right after the call would still
+  // go to the old file.
   log_system.callRotateForAllSinks();
 
-  // The worker thread reopens the file after it writes out the queued
-  // events, so this message usually goes to the newly reopened file at the
-  // original path, but may still go to the old one.
+  // Wait until the sink has written out the queued events and reopened the
+  // file.
+  logger->flush();
+
+  // This message goes to the newly opened file at the original path, after
+  // the line the sink writes when it reopens the file.
   logger->info("Second message");
 
   return 0;

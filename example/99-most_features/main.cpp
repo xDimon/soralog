@@ -58,8 +58,8 @@ groups:
       - name: azaza
   )"));
 
-// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
 // Base of the cascade, applied before cascade_configurator
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
 std::shared_ptr<soralog::Configurator> cascade_base_configurator =
     std::make_shared<soralog::ConfiguratorFromYAML>(std::string(R"(
 groups:
@@ -194,12 +194,13 @@ int main() {
   main_log->debug("{}", lambda("logger: debug msg for info level"));
   SL_DEBUG(main_log, "{}", lambda("macro: debug msg for info level"));
 
-  // Format strings are validated at runtime, both by logger methods and by
-  // macros, so a format may be computed.
+  // A format kept in a variable or computed at run time is checked when the
+  // line is formatted: an error in it shows up in the line
   std::string generated_format = "<{}>";
-  main_log->debug(generated_format, "works!");
+  main_log->info(generated_format, "works!");
 
-  // An invalid format in a macro is reported at runtime, like above
+  // A literal format in a macro is checked against the arguments when the
+  // code compiles: uncommented, this line does not build
   // SL_DEBUG(main_log, "{} {}", lambda("one value for two placeholder"));
 
   std::vector<std::shared_ptr<std::thread>> threads;
@@ -208,7 +209,7 @@ int main() {
   // threads.
   for (const auto &name :
        {"SecondThread", "ThirdThread", "FourthThread", "FifthThread"}) {
-    threads.emplace_back(std::make_shared<std::thread>(std::thread([&] {
+    threads.emplace_back(std::make_shared<std::thread>(std::thread([&, name] {
       soralog::util::setThreadName(name);
       LoggingObject object(log_system);
       object.method();

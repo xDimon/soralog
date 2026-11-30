@@ -162,7 +162,8 @@ namespace soralog {
     }
 
     /**
-     * @brief Generic logging entry point (used by macros).
+     * @brief Generic logging entry point (used by SL_ASSERT; the level
+     * macros use the overload with the place of the call).
      *
      * @details
      * Forwards the message at the specified level to the internal fast path.
