@@ -10,7 +10,8 @@
   },
   "compiler": "Homebrew clang version 23.1.5",
   "build_type": "Release",
-  "soralog_revision": "ae285be",
+  "fmt_version": "12.2.1",
+  "soralog_revision": "0482c6c",
   "suite": "soralog-settings",
   "repeat": 3
 }

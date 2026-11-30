@@ -89,7 +89,7 @@ Settings of the file sink (`SinkToFile`):
 | event queue capacity | `--capacity` | how many events a ring of the queue holds (on 64-bit ARM a ring per writer thread, up to 16); with `latency` it sets how often the worker wakes up |
 | message length limit | `--message-length` | longer messages are cut; each queue slot takes the limit plus 120 bytes, rounded up to the cache line of the build (128 B with Homebrew clang on Apple silicon, 64 B with GCC on x86-64: 1152 B for the default 1024 with both), so a ring of the default capacity takes 2.25 MiB; with Apple clang the line is 256 B, a slot 1280 B and a ring 2.5 MiB |
 | write buffer | `--buffer-size` | lines are collected here and written to the file; with a nonzero latency it is split in two halves, the worker fills one while the sink's I/O thread writes the other out |
-| latency | `--latency` | the longest time an event may wait before being written; 0 makes every logging call write its event synchronously |
+| latency | `--latency` | the target delay before an event is written (at 1–10 ms the measured delay is up to 1.3 times longer); 0 makes every logging call write its event synchronously |
 
 Load:
 

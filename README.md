@@ -396,7 +396,7 @@ Every sink type takes these, except `multisink`, which takes only `name`,
 
 Events are written out by a worker thread. Besides requests (`flush()`, rotation, a `critical` line, a full queue), it wakes up for one of three reasons, whichever comes first:
 
-- `latency` milliseconds have passed since the previous write. With small values the real period is longer than the setting: about 1.25× at 10 ms and 1.5× at 1 ms;
+- `latency` milliseconds have passed since the previous write. With small values the real period is longer than the setting: about 1.05–1.25× at 10 ms and 1.2–1.3× at 1 ms;
 - the queue holds about 80% of `capacity` events. With a ring per thread this is estimated as the fill of the ring of the logging thread times the number of rings, so it is 80% of one ring, not of all of them;
 - events keep coming fast: the file sink, while they come at 200,000 a second or more, and the console sink, while new ones arrive during a write, let them gather for about 100 µs and write them in larger pieces.
 
